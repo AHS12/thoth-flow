@@ -45,6 +45,8 @@ const renderers = perTheme((t) => {
     lodColor: (node, state) => (state.selected ? parseColor(node.data.color) : withAlpha(parseColor(node.data.color), 0.7)),
     handle: (node, _id, kind) =>
       kind === "source" ? { x: WIDTH, y: heightOf(node) / 2, side: "right" } : { x: 0, y: heightOf(node) / 2, side: "left" },
+    // Names the header so a host can make it the only drag handle (`node.dragHandle = "header"`).
+    hitRegion: (_node, _x, y) => (y < HEADER ? "header" : "body"),
     connectionHandles(node): HandleDef[] {
       const y = heightOf(node) / 2;
       return [

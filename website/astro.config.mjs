@@ -56,7 +56,7 @@ export default defineConfig({
         },
         {
           label: 'Concepts',
-          items: ['concepts/nodes-and-edges', 'concepts/node-renderers', 'concepts/minimap', 'concepts/gpu-fallback'],
+          items: ['concepts/nodes-and-edges', 'concepts/node-renderers', 'concepts/edges', 'concepts/interaction', 'concepts/minimap', 'concepts/controls', 'concepts/gpu-fallback'],
         },
         {
           label: 'Frameworks',

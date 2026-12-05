@@ -8,7 +8,7 @@
  * scene. It is slower than the GPU path, but everything still renders.
  */
 import type { Atlas } from "./atlas";
-import { MODE_DASH, MODE_LINE, MODE_RECT, MODE_SHADOW, MODE_TEXT, STRIDE, type RenderBatch } from "./batch";
+import { MODE_DASH, MODE_LINE, MODE_RECT, MODE_SHADOW, MODE_TEXT, MODE_TRIANGLE, STRIDE, type RenderBatch } from "./batch";
 
 const MAX_TINTS = 4096;
 const MAX_SHADOWS = 512;
@@ -123,6 +123,7 @@ export class CanvasBatch implements RenderBatch {
       else if (mode === MODE_TEXT) this.image(o, atlas);
       else if (mode === MODE_SHADOW) this.shadow(o);
       else if (mode === MODE_DASH) this.dash(o);
+      else if (mode === MODE_TRIANGLE) this.triangle(o);
     }
     flushLines();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -260,6 +261,19 @@ export class CanvasBatch implements RenderBatch {
       this.shadows.set(key, sprite);
     }
     this.ctx.drawImage(sprite, x0 - margin, y0 - margin);
+  }
+
+  /** Filled triangle (arrowheads). */
+  private triangle(o: number): void {
+    const ctx = this.ctx;
+    const d = this.data;
+    ctx.beginPath();
+    ctx.moveTo(d[o + 12] as number, d[o + 13] as number);
+    ctx.lineTo(d[o + 14] as number, d[o + 15] as number);
+    ctx.lineTo(d[o + 8] as number, d[o + 9] as number);
+    ctx.closePath();
+    ctx.fillStyle = css(d[o + 4] as number, d[o + 5] as number, d[o + 6] as number, d[o + 7] as number);
+    ctx.fill();
   }
 
   /** Moving dashes along one edge segment. */

@@ -1,8 +1,8 @@
 /**
  * The single instanced WebGL2 batch every primitive goes through.
  *
- * One draw call renders rounded rectangles, shadows, text quads and line
- * segments in submission order, so layering is exact without a depth buffer.
+ * One draw call renders rounded rectangles, shadows, text quads, line
+ * segments and triangles in submission order, so layering is exact without a depth buffer.
  * All coordinates arrive already transformed to device pixels; the shaders
  * only evaluate signed distance functions for per-pixel anti-aliasing.
  */
@@ -15,6 +15,8 @@ export const MODE_TEXT = 1;
 export const MODE_LINE = 2;
 export const MODE_SHADOW = 3;
 export const MODE_DASH = 4;
+/** Filled triangle (arrowheads): corners in extra.xy, extra.zw and color2.xy. */
+export const MODE_TRIANGLE = 5;
 
 const VERT = `#version 300 es
 layout(location=0) in vec2 aCorner;
@@ -67,6 +69,20 @@ float sdRoundBox(vec2 p, vec2 b, vec4 r) {
 }
 
 vec4 premul(vec4 c) { return vec4(c.rgb * c.a, c.a); }
+
+// Signed distance to a triangle (Inigo Quilez), negative inside.
+float sdTriangle(vec2 p, vec2 p0, vec2 p1, vec2 p2) {
+  vec2 e0 = p1 - p0, e1 = p2 - p1, e2 = p0 - p2;
+  vec2 v0 = p - p0, v1 = p - p1, v2 = p - p2;
+  vec2 pq0 = v0 - e0 * clamp(dot(v0, e0) / dot(e0, e0), 0.0, 1.0);
+  vec2 pq1 = v1 - e1 * clamp(dot(v1, e1) / dot(e1, e1), 0.0, 1.0);
+  vec2 pq2 = v2 - e2 * clamp(dot(v2, e2) / dot(e2, e2), 0.0, 1.0);
+  float s = sign(e0.x * e2.y - e0.y * e2.x);
+  vec2 d = min(min(vec2(dot(pq0, pq0), s * (v0.x * e0.y - v0.y * e0.x)),
+                   vec2(dot(pq1, pq1), s * (v1.x * e1.y - v1.y * e1.x))),
+                   vec2(dot(pq2, pq2), s * (v2.x * e2.y - v2.y * e2.x)));
+  return -sqrt(d.x) * sign(d.y);
+}
 
 void main() {
   int mode = int(vParams.x + 0.5);
@@ -129,6 +145,9 @@ void main() {
     float along = vParams.w + h * length(ab) - vColor2.z;
     float on = step(mod(along, vColor2.y), vColor2.x);
     outColor = premul(vColor) * clamp(vParams.y - d + 0.5, 0.0, 1.0) * on;
+  } else if (mode == 5) {
+    float d = sdTriangle(vPos, vExtra.xy, vExtra.zw, vColor2.xy);
+    outColor = premul(vColor) * clamp(0.5 - d, 0.0, 1.0);
   } else {
     float d = sdRoundBox(vPos - center, halfSize, vExtra);
     float blur = max(vParams.y, 0.5);

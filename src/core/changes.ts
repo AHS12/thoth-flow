@@ -8,14 +8,24 @@ import type { Connection, EdgeChange, FlowEdge, FlowNode, NodeChange } from "./t
 export function applyNodeChanges<N extends FlowNode>(changes: readonly NodeChange[], nodes: readonly N[]): N[] {
   if (changes.length === 0) return nodes.slice();
   const byId = new Map<string, NodeChange[]>();
+  const removed = new Set<string>();
   for (const change of changes) {
+    if (change.type === "remove") {
+      removed.add(change.id);
+      continue;
+    }
     const list = byId.get(change.id);
     if (list) list.push(change);
     else byId.set(change.id, [change]);
   }
-  return nodes.map((node) => {
+  const out: N[] = [];
+  for (const node of nodes) {
+    if (removed.has(node.id)) continue;
     const list = byId.get(node.id);
-    if (!list) return node;
+    if (!list) {
+      out.push(node);
+      continue;
+    }
     let next: N = { ...node };
     for (const change of list) {
       switch (change.type) {
@@ -30,19 +40,27 @@ export function applyNodeChanges<N extends FlowNode>(changes: readonly NodeChang
           break;
       }
     }
-    return next;
-  });
+    out.push(next);
+  }
+  return out;
 }
 
 /** Returns a new edge array with the changes applied. Unchanged edges keep their identity. */
 export function applyEdgeChanges<E extends FlowEdge>(changes: readonly EdgeChange[], edges: readonly E[]): E[] {
   if (changes.length === 0) return edges.slice();
   const selected = new Map<string, boolean>();
-  for (const change of changes) selected.set(change.id, change.selected);
-  return edges.map((edge) => {
+  const removed = new Set<string>();
+  for (const change of changes) {
+    if (change.type === "remove") removed.add(change.id);
+    else selected.set(change.id, change.selected);
+  }
+  const out: E[] = [];
+  for (const edge of edges) {
+    if (removed.has(edge.id)) continue;
     const value = selected.get(edge.id);
-    return value === undefined ? edge : { ...edge, selected: value };
-  });
+    out.push(value === undefined ? edge : { ...edge, selected: value });
+  }
+  return out;
 }
 
 function sameEndpoints(a: FlowEdge, b: Connection): boolean {

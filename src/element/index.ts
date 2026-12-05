@@ -9,9 +9,13 @@
  * screen space above the canvas; children with `slot="viewport"` pan and zoom
  * with the diagram.
  */
-import { mount, type FlowCallbacks, type FlowHandle, type FlowInstance, type FlowOptions } from "thoth-flow";
+import { FLOW_OPTION_KEYS, mount, type FlowCallbacks, type FlowHandle, type FlowInstance, type FlowOptions } from "thoth-flow";
 
-type DataOptions = Omit<FlowOptions, keyof FlowCallbacks>;
+/**
+ * Properties of the element. `onBeforeDelete` is one of them, not an event,
+ * because it answers: return `false` to cancel, `true` or a subset to delete.
+ */
+type DataOptions = Omit<FlowOptions, Exclude<keyof FlowCallbacks, "onBeforeDelete">>;
 
 /** Callback name → event name and the names of its arguments in `event.detail`. */
 const EVENTS = {
@@ -41,32 +45,13 @@ const EVENTS = {
   onInit: ["init", ["instance"]],
   onFallback: ["fallback", ["error"]],
   onError: ["error", ["error"]],
-} as const satisfies Record<keyof FlowCallbacks, readonly [string, readonly string[]]>;
+  onNodesDelete: ["nodes-delete", ["nodes"]],
+  onEdgesDelete: ["edges-delete", ["edges"]],
+  onDelete: ["delete", ["elements"]],
+  onInteractiveChange: ["interactive-change", ["interactive"]],
+} as const satisfies Record<Exclude<keyof FlowCallbacks, "onBeforeDelete">, readonly [string, readonly string[]]>;
 
-const DATA_KEYS = [
-  "nodes",
-  "edges",
-  "nodeTypes",
-  "edgeTypes",
-  "defaultViewport",
-  "fitView",
-  "minZoom",
-  "maxZoom",
-  "panOnDrag",
-  "selectionOnDrag",
-  "nodesDraggable",
-  "nodesConnectable",
-  "elementsSelectable",
-  "zoomOnDoubleClick",
-  "zoomOnScroll",
-  "snapToGrid",
-  "snapGrid",
-  "connectionRadius",
-  "selectionMode",
-  "background",
-  "renderer",
-  "minimap",
-] as const satisfies readonly (keyof DataOptions)[];
+const DATA_KEYS = [...FLOW_OPTION_KEYS, "defaultViewport", "fitView", "renderer", "onBeforeDelete"] as const satisfies readonly (keyof DataOptions)[];
 
 const STYLE = `:host{display:block;position:relative;}.root{position:absolute;inset:0;}`;
 
@@ -131,7 +116,11 @@ export class ThothFlowElement extends Base {
         this.dispatchEvent(new CustomEvent(name, { detail, bubbles: false, composed: true }));
       };
     }
-    this.handle = mount(root, { ...this.options, ...callbacks });
+    this.handle = mount(root, {
+      ...this.options,
+      ...callbacks,
+      onBeforeDelete: (elements) => this.options.onBeforeDelete?.(elements) ?? true,
+    });
     const screen = document.createElement("slot");
     const flow = document.createElement("slot");
     flow.name = "viewport";
@@ -142,8 +131,8 @@ export class ThothFlowElement extends Base {
 }
 
 type Events = typeof EVENTS;
-type CallbackArgs<K extends keyof FlowCallbacks> = Parameters<NonNullable<FlowCallbacks[K]>>;
-type Detail<K extends keyof FlowCallbacks> = {
+type CallbackArgs<K extends keyof Events> = Parameters<NonNullable<FlowCallbacks[K]>>;
+type Detail<K extends keyof Events> = {
   [I in keyof Events[K][1] & `${number}` as Events[K][1][I] & string]: CallbackArgs<K>[I & keyof CallbackArgs<K>];
 };
 

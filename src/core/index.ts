@@ -5,12 +5,39 @@
  * `thoth-flow/react`, `thoth-flow/vue`, `thoth-flow/svelte` and
  * `thoth-flow/element`.
  */
-export { mount, type BackgroundOptions, type FlowCallbacks, type FlowHandle, type FlowOptions } from "./mount";
+export {
+  mount,
+  FLOW_CALLBACK_KEYS,
+  FLOW_OPTION_KEYS,
+  type BackgroundOptions,
+  type FlowCallbacks,
+  type FlowHandle,
+  type FlowOptions,
+} from "./mount";
 export type { MiniMapOptions } from "./minimap";
-export { Engine, WebGL2UnavailableError, type EngineCallbacks, type EngineOptions } from "./engine";
+export type { ControlsOptions } from "./controls";
+export { Engine, WebGL2UnavailableError, type EngineCallbacks, type EngineOptions, type KeyCode } from "./engine";
 export { applyEdgeChanges, applyNodeChanges, addEdge } from "./changes";
+export {
+  getConnectedEdges,
+  getIncomers,
+  getNodesBounds,
+  getOutgoers,
+  getViewportForBounds,
+  isEdge,
+  isNode,
+  reconnectEdge,
+} from "./graph";
 export { fitText, measureText, wrapText } from "./atlas";
 export { parseColor, withAlpha } from "./color";
-export { smoothStepGeometry } from "./path";
+export {
+  bezierGeometry,
+  edgePathGeometry,
+  simpleBezierGeometry,
+  smoothStepGeometry,
+  stepGeometry,
+  straightGeometry,
+  type RouteInput,
+} from "./path";
 export { detectGpuSupport, type GpuSupport } from "./support";
 export type * from "./types";

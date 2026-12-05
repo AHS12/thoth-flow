@@ -25,6 +25,8 @@ import {
   mount,
   type BackgroundOptions,
   type Connection,
+  type ControlsOptions,
+  type DeleteElements,
   type EdgeChange,
   type EdgeControlDrag,
   type EdgeRenderers,
@@ -34,10 +36,12 @@ import {
   type FlowNode,
   type FlowOptions,
   type FrameStats,
+  type KeyCode,
   type MiniMapOptions,
   type NodeChange,
   type NodeHoverInfo,
   type NodeRenderers,
+  type OnBeforeDelete,
   type RendererKind,
   type SelectionParams,
   type Viewport,
@@ -75,6 +79,30 @@ export const ThothFlow = defineComponent({
     renderer: { type: String as PropType<RendererKind>, default: undefined },
     /** `true` or minimap options to show a minimap; off by default. */
     minimap: { type: [Boolean, Object] as PropType<boolean | MiniMapOptions>, default: undefined },
+    /** `true` or controls options to show zoom, fit view and lock buttons; off by default. */
+    controls: { type: [Boolean, Object] as PropType<boolean | ControlsOptions>, default: undefined },
+    boxSelectionMode: { type: String as PropType<"full" | "partial">, default: undefined },
+    nodeDragThreshold: { type: Number, default: undefined },
+    autoPanOnNodeDrag: flag,
+    autoPanOnConnect: flag,
+    autoPanOnSelect: flag,
+    autoPanSpeed: { type: Number, default: undefined },
+    panOnScroll: flag,
+    panOnScrollMode: { type: String as PropType<"free" | "vertical" | "horizontal">, default: undefined },
+    panOnScrollSpeed: { type: Number, default: undefined },
+    zoomOnPinch: flag,
+    selectionKeyCode: { type: [String, Array] as PropType<KeyCode | null>, default: undefined },
+    multiSelectionKeyCode: { type: [String, Array] as PropType<KeyCode | null>, default: undefined },
+    panActivationKeyCode: { type: [String, Array] as PropType<KeyCode | null>, default: undefined },
+    zoomActivationKeyCode: { type: [String, Array] as PropType<KeyCode | null>, default: undefined },
+    /** Default ["Backspace", "Delete"]; pass `null` to turn the Delete key off. */
+    deleteKeyCode: { type: [String, Array] as PropType<KeyCode | null>, default: undefined },
+    edgeLabelMinZoom: { type: Number, default: undefined },
+    /**
+     * A function, not an event, because it answers: return `false` to cancel a delete,
+     * `true` to go ahead, or the subset to delete. May return a promise.
+     */
+    onBeforeDelete: { type: Function as PropType<OnBeforeDelete>, default: undefined },
   },
   emits: {
     nodesChange: (_changes: NodeChange[]) => true,
@@ -103,6 +131,10 @@ export const ThothFlow = defineComponent({
     init: (_instance: FlowInstance) => true,
     fallback: (_error: Error) => true,
     error: (_error: Error) => true,
+    nodesDelete: (_nodes: FlowNode[]) => true,
+    edgesDelete: (_edges: FlowEdge[]) => true,
+    delete: (_elements: DeleteElements) => true,
+    interactiveChange: (_interactive: boolean) => true,
   },
   setup(props, { emit, slots, expose }) {
     const container = shallowRef<HTMLDivElement | null>(null);
@@ -148,6 +180,11 @@ export const ThothFlow = defineComponent({
         onFallback: (error) => emit("fallback", error),
         onError: (error) => emit("error", error),
         onInit: (instance) => emit("init", instance),
+        onBeforeDelete: (elements) => props.onBeforeDelete?.(elements) ?? true,
+        onNodesDelete: (nodes) => emit("nodesDelete", nodes),
+        onEdgesDelete: (edges) => emit("edgesDelete", edges),
+        onDelete: (elements) => emit("delete", elements),
+        onInteractiveChange: (interactive) => emit("interactiveChange", interactive),
       });
     });
 
@@ -171,6 +208,12 @@ export const ThothFlow = defineComponent({
       getZoom: () => call((x) => x.getZoom(), 1),
       setViewport: (viewport, opts) => call((x) => x.setViewport(viewport, opts), undefined),
       fitView: (opts) => call((x) => x.fitView(opts), undefined),
+      setCenter: (cx, cy, opts) => call((x) => x.setCenter(cx, cy, opts), undefined),
+      fitBounds: (bounds, opts) => call((x) => x.fitBounds(bounds, opts), undefined),
+      getNodesBounds: (nodes) => call((x) => x.getNodesBounds(nodes), null),
+      deleteElements: (elements) => call((x) => x.deleteElements(elements), Promise.resolve({ deletedNodes: [], deletedEdges: [] })),
+      getIntersectingNodes: (node, partially) => call((x) => x.getIntersectingNodes(node, partially), []),
+      isNodeIntersecting: (node, area, partially) => call((x) => x.isNodeIntersecting(node, area, partially), false),
       zoomIn: (opts) => call((x) => x.zoomIn(opts), undefined),
       zoomOut: (opts) => call((x) => x.zoomOut(opts), undefined),
       zoomTo: (zoom, opts) => call((x) => x.zoomTo(zoom, opts), undefined),

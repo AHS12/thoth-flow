@@ -16,6 +16,9 @@ interface FlowNode {
   draggable?: boolean
   selected?: boolean
   zIndex?: number
+  hidden?: boolean        // not drawn, not hit-tested; its edges are hidden too
+  deletable?: boolean     // false: the Delete key and deleteElements leave it
+  dragHandle?: string     // only this hitRegion of the node starts a drag
 }
 
 interface FlowEdge {
@@ -27,8 +30,15 @@ interface FlowEdge {
   type?: string           // picks the renderer in edgeTypes; "default" otherwise
   data?: Record<string, unknown>
   selected?: boolean
+  hidden?: boolean
+  deletable?: boolean
+  label?: string          // plus labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius
+  markerStart?: 'arrow' | 'arrowclosed' | EdgeMarker
+  markerEnd?: 'arrow' | 'arrowclosed' | EdgeMarker
 }
 ```
+
+Labels, arrowheads, path shapes and hidden edges are covered in [Edge paths, arrowheads and labels](/concepts/edges/).
 
 ## Controlled state
 
@@ -42,7 +52,7 @@ onEdgesChange = (changes) => (edges = applyEdgeChanges(changes, edges))
 onConnect = (connection) => (edges = addEdge(connection, edges))
 ```
 
-Change types are `position`, `dimensions` and `select`, with the same fields as in XY Flow.
+Change types are `position`, `dimensions`, `select` and `remove`, with the same fields as in XY Flow.
 
 ## Replace arrays, do not mutate them
 
@@ -64,6 +74,10 @@ For large graphs, hold the arrays without deep reactivity: `shallowRef` in Vue, 
 | Wheel / pinch | Zoom, between `minZoom` and `maxZoom` |
 | Double-click the background | Zoom in, or out with Shift (`zoomOnDoubleClick`) |
 | Click a node or edge | Select it; Ctrl/Cmd-click adds to or removes from the selection |
-| Drag a node | Move it, and every other selected node (`nodesDraggable`) |
+| Drag a node | Move it, and every other selected node (`nodesDraggable`); the view scrolls near the edge |
 | Shift-drag the background | Box selection (or plain drag with `selectionOnDrag` and `panOnDrag={false}`) |
+| Space-drag | Pan, even over nodes |
 | Drag from a handle | New connection, reported through `onConnect` (`nodesConnectable`) |
+| Backspace / Delete | Delete the selection, reported as `remove` changes |
+
+Every key is configurable; see [Keyboard, deleting and auto-pan](/concepts/interaction/).

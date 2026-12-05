@@ -14,3 +14,4 @@ export type { CardData, CardNode } from "./scenes/schema";
 export const createGraph = createSchema;
 export const { nodeTypes, edgeTypes } = schemaScene.renderers("light");
 export const SIZES = schemaScene.sizes;
+export { runBench, type BenchPhase, type BenchResult } from "./bench";

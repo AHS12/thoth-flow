@@ -72,3 +72,7 @@ export function polylineToSvg(points: Float32Array, color: RGBA, width: number):
   for (let i = 0; i < points.length; i += 2) d += `${i === 0 ? "M" : "L"}${n(points[i] as number)} ${n(points[i + 1] as number)}`;
   return `<path d="${d}" fill="none" ${paint("stroke", color)} stroke-width="${n(width)}" stroke-linecap="round" stroke-linejoin="round"/>`;
 }
+
+export function triangleToSvg(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, color: RGBA): string {
+  return `<path d="M${n(ax)} ${n(ay)}L${n(bx)} ${n(by)}L${n(cx)} ${n(cy)}Z" ${paint("fill", color)}/>`;
+}

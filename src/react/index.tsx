@@ -16,7 +16,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { mount, type FlowHandle, type FlowInstance, type FlowOptions } from "thoth-flow";
+import { FLOW_CALLBACK_KEYS, FLOW_OPTION_KEYS, mount, type FlowHandle, type FlowInstance, type FlowOptions } from "thoth-flow";
 
 export interface ThothFlowProps extends FlowOptions {
   className?: string | undefined;
@@ -77,6 +77,12 @@ export const ThothFlow = forwardRef<FlowInstance, ThothFlowProps>(function Thoth
       getZoom: () => handleRef.current?.getZoom() ?? 1,
       setViewport: (viewport, opts) => handleRef.current?.setViewport(viewport, opts),
       fitView: (opts) => handleRef.current?.fitView(opts),
+      setCenter: (x, y, opts) => handleRef.current?.setCenter(x, y, opts),
+      fitBounds: (bounds, opts) => handleRef.current?.fitBounds(bounds, opts),
+      getNodesBounds: (nodes) => handleRef.current?.getNodesBounds(nodes) ?? null,
+      deleteElements: (elements) => handleRef.current?.deleteElements(elements) ?? Promise.resolve({ deletedNodes: [], deletedEdges: [] }),
+      getIntersectingNodes: (node, partially) => handleRef.current?.getIntersectingNodes(node, partially) ?? [],
+      isNodeIntersecting: (node, area, partially) => handleRef.current?.isNodeIntersecting(node, area, partially) ?? false,
       zoomIn: (opts) => handleRef.current?.zoomIn(opts),
       zoomOut: (opts) => handleRef.current?.zoomOut(opts),
       zoomTo: (zoom, opts) => handleRef.current?.zoomTo(zoom, opts),
@@ -99,35 +105,16 @@ export const ThothFlow = forwardRef<FlowInstance, ThothFlowProps>(function Thoth
     const container = containerRef.current;
     if (!container) return;
     // Callbacks go through `latest` so changing a handler never re-mounts the canvas.
-    const forward = <K extends keyof FlowOptions>(key: K) =>
-      ((...args: unknown[]) => (latest.current[key] as ((...a: unknown[]) => unknown) | undefined)?.(...args)) as FlowOptions[K];
+    const callbacks: Partial<FlowOptions> = {};
+    for (const key of FLOW_CALLBACK_KEYS) {
+      (callbacks as Record<string, unknown>)[key] = (...args: unknown[]) =>
+        (latest.current[key] as ((...a: unknown[]) => unknown) | undefined)?.(...args);
+    }
     const handle = mount(container, {
       ...latest.current,
-      onNodesChange: forward("onNodesChange"),
-      onEdgesChange: forward("onEdgesChange"),
-      onSelectionChange: forward("onSelectionChange"),
-      onConnect: forward("onConnect"),
-      onNodeClick: forward("onNodeClick"),
-      onNodeDoubleClick: forward("onNodeDoubleClick"),
-      onNodeDragStart: forward("onNodeDragStart"),
-      onNodeDrag: forward("onNodeDrag"),
-      onNodeDragStop: forward("onNodeDragStop"),
-      onNodeMouseEnter: forward("onNodeMouseEnter"),
-      onNodeMouseMove: forward("onNodeMouseMove"),
-      onNodeMouseLeave: forward("onNodeMouseLeave"),
-      onNodeContextMenu: forward("onNodeContextMenu"),
-      onEdgeClick: forward("onEdgeClick"),
-      onEdgeMouseEnter: forward("onEdgeMouseEnter"),
-      onEdgeMouseLeave: forward("onEdgeMouseLeave"),
-      onEdgeContextMenu: forward("onEdgeContextMenu"),
-      onEdgeControlDrag: forward("onEdgeControlDrag"),
-      onPaneClick: forward("onPaneClick"),
-      onPaneContextMenu: forward("onPaneContextMenu"),
-      onPaneMouseMove: forward("onPaneMouseMove"),
-      onViewportChange: forward("onViewportChange"),
-      onFrame: forward("onFrame"),
-      onFallback: forward("onFallback"),
-      onError: forward("onError"),
+      ...callbacks,
+      // Only consulted when the host passed one: without it a delete never waits.
+      onBeforeDelete: (elements) => latest.current.onBeforeDelete?.(elements) ?? true,
       // mount() calls onInit before it returns, so publish the handle first.
       onInit: (mounted) => {
         handleRef.current = mounted as FlowHandle;
@@ -143,71 +130,12 @@ export const ThothFlow = forwardRef<FlowInstance, ThothFlowProps>(function Thoth
     };
   }, [instance]);
 
-  const {
-    nodes,
-    edges,
-    nodeTypes,
-    edgeTypes,
-    minZoom,
-    maxZoom,
-    panOnDrag,
-    selectionOnDrag,
-    nodesDraggable,
-    nodesConnectable,
-    elementsSelectable,
-    zoomOnDoubleClick,
-    zoomOnScroll,
-    snapToGrid,
-    snapGrid,
-    connectionRadius,
-    selectionMode,
-    background,
-    minimap,
-  } = options;
-
+  // Forward every option on each render; update() only acts on values that changed.
   useEffect(() => {
-    handleRef.current?.update({
-      nodes,
-      edges,
-      nodeTypes,
-      edgeTypes,
-      minZoom,
-      maxZoom,
-      panOnDrag,
-      selectionOnDrag,
-      nodesDraggable,
-      nodesConnectable,
-      elementsSelectable,
-      zoomOnDoubleClick,
-      zoomOnScroll,
-      snapToGrid,
-      snapGrid,
-      connectionRadius,
-      selectionMode,
-      background,
-      minimap,
-    });
-  }, [
-    nodes,
-    edges,
-    nodeTypes,
-    edgeTypes,
-    minZoom,
-    maxZoom,
-    panOnDrag,
-    selectionOnDrag,
-    nodesDraggable,
-    nodesConnectable,
-    elementsSelectable,
-    zoomOnDoubleClick,
-    zoomOnScroll,
-    snapToGrid,
-    snapGrid,
-    connectionRadius,
-    selectionMode,
-    background,
-    minimap,
-  ]);
+    const next: Partial<FlowOptions> = {};
+    for (const key of FLOW_OPTION_KEYS) (next as Record<string, unknown>)[key] = options[key];
+    handleRef.current?.update(next);
+  });
 
   return (
     <div ref={containerRef} className={className} style={{ position: "relative", width: "100%", height: "100%", ...style }}>

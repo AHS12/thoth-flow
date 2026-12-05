@@ -21,6 +21,16 @@ import { mount, type FlowHandle, type FlowOptions } from 'thoth-flow'
 
 4. **Destroy on unmount.** `handle.destroy()` stops drawing, frees GPU memory and removes the elements it created.
 
+To forward everything without listing it by hand, loop over the exported key lists: `FLOW_OPTION_KEYS` for options and `FLOW_CALLBACK_KEYS` for callbacks. The built-in wrappers do exactly that, so a new option reaches every framework at once.
+
+```ts
+import { FLOW_OPTION_KEYS } from 'thoth-flow'
+
+const next: Partial<FlowOptions> = {}
+for (const key of FLOW_OPTION_KEYS) next[key] = props[key]
+handle.update(next)
+```
+
 For children, put screen-space content into `handle.overlay` and flow-space content into `handle.viewportLayer`, using your framework's portal mechanism.
 
 ## Example: Solid

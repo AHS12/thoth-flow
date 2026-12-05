@@ -1,12 +1,13 @@
 /**
- * Smooth-step edge routing.
+ * Edge routing: smooth step, step, straight, bezier and simple bezier.
  *
- * The routing rules are a port of `getSmoothStepPath` from @xyflow/system
- * (MIT, © webkid GmbH) so edges land exactly where XY Flow would put them.
- * Instead of an SVG path string it returns a flattened polyline the GPU
- * batch can draw as line segments.
+ * The routing rules are ports of `getSmoothStepPath`, `getBezierPath` and
+ * `getSimpleBezierPath` from @xyflow/system (MIT, © webkid GmbH), so edges
+ * land exactly where XY Flow would put them. Instead of an SVG path string
+ * each returns a flattened polyline the GPU batch draws as line segments;
+ * hit testing, dashes and `pointAt` all read that same polyline.
  */
-import { type EdgeGeometry, type Side, type XY } from "./types";
+import { type EdgeGeometry, type EdgePathType, type Side, type XY } from "./types";
 
 const DIR: Record<Side, XY> = {
   left: { x: -1, y: 0 },
@@ -17,7 +18,7 @@ const DIR: Record<Side, XY> = {
 
 const dist = (a: XY, b: XY) => Math.hypot(b.x - a.x, b.y - a.y);
 
-interface RouteInput {
+export interface RouteInput {
   source: XY;
   sourceSide: Side;
   target: XY;
@@ -26,6 +27,8 @@ interface RouteInput {
   centerY?: number | undefined;
   offset?: number;
   borderRadius?: number;
+  /** Bend of the bezier paths. Default 0.25, as in XY Flow. */
+  curvature?: number;
 }
 
 function route({ source, sourceSide, target, targetSide, centerX: cxIn, centerY: cyIn, offset = 20 }: RouteInput) {
@@ -160,7 +163,11 @@ export function smoothStepGeometry(input: RouteInput): EdgeGeometry {
     }
   }
 
-  const pts = new Float32Array(flat);
+  return polylineGeometry(new Float32Array(flat), centerX, centerY);
+}
+
+/** Wraps a flattened polyline as an `EdgeGeometry` with its length and a label point. */
+function polylineGeometry(pts: Float32Array, labelX: number, labelY: number): EdgeGeometry {
   let length = 0;
   for (let i = 2; i < pts.length; i += 2) {
     length += Math.hypot((pts[i] as number) - (pts[i - 2] as number), (pts[i + 1] as number) - (pts[i - 1] as number));
@@ -169,8 +176,8 @@ export function smoothStepGeometry(input: RouteInput): EdgeGeometry {
   return {
     points: pts,
     length,
-    labelX: centerX,
-    labelY: centerY,
+    labelX,
+    labelY,
     pointAt(distance: number): XY {
       let remaining = Math.max(0, Math.min(distance, length));
       for (let i = 2; i < pts.length; i += 2) {
@@ -188,6 +195,94 @@ export function smoothStepGeometry(input: RouteInput): EdgeGeometry {
       return { x: pts[pts.length - 2] ?? 0, y: pts[pts.length - 1] ?? 0 };
     },
   };
+}
+
+/** A straight line between the two handles. */
+export function straightGeometry(input: RouteInput): EdgeGeometry {
+  const { source: a, target: b } = input;
+  return polylineGeometry(new Float32Array([a.x, a.y, b.x, b.y]), (a.x + b.x) / 2, (a.y + b.y) / 2);
+}
+
+/** XY Flow's `step` edge: a smooth step without rounded corners. */
+export function stepGeometry(input: RouteInput): EdgeGeometry {
+  return smoothStepGeometry({ ...input, borderRadius: 0 });
+}
+
+/** Control point offset of XY Flow's bezier edge. */
+function controlOffset(distance: number, curvature: number): number {
+  return distance >= 0 ? 0.5 * distance : curvature * 25 * Math.sqrt(-distance);
+}
+
+function bezierControl(side: Side, x1: number, y1: number, x2: number, y2: number, curvature: number): XY {
+  switch (side) {
+    case "left":
+      return { x: x1 - controlOffset(x1 - x2, curvature), y: y1 };
+    case "right":
+      return { x: x1 + controlOffset(x2 - x1, curvature), y: y1 };
+    case "top":
+      return { x: x1, y: y1 - controlOffset(y1 - y2, curvature) };
+    case "bottom":
+      return { x: x1, y: y1 + controlOffset(y2 - y1, curvature) };
+  }
+}
+
+function simpleControl(side: Side, x1: number, y1: number, x2: number, y2: number): XY {
+  return side === "left" || side === "right" ? { x: 0.5 * (x1 + x2), y: y1 } : { x: x1, y: 0.5 * (y1 + y2) };
+}
+
+/**
+ * Flattens a cubic curve. The segment count follows the control polygon's length
+ * (12 to 64 segments), fine enough to stay smooth at the maximum zoom on a
+ * high-density screen. Done once per geometry change, not per frame; when zoomed
+ * out the batch merges segments under 1.5 device px, so the extra points cost nothing there.
+ */
+function cubicGeometry(a: XY, c1: XY, c2: XY, b: XY): EdgeGeometry {
+  const hull = Math.hypot(c1.x - a.x, c1.y - a.y) + Math.hypot(c2.x - c1.x, c2.y - c1.y) + Math.hypot(b.x - c2.x, b.y - c2.y);
+  const steps = Math.min(64, Math.max(12, Math.ceil(hull / 8)));
+  const pts = new Float32Array((steps + 1) * 2);
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const u = 1 - t;
+    const w0 = u * u * u;
+    const w1 = 3 * u * u * t;
+    const w2 = 3 * u * t * t;
+    const w3 = t * t * t;
+    pts[i * 2] = w0 * a.x + w1 * c1.x + w2 * c2.x + w3 * b.x;
+    pts[i * 2 + 1] = w0 * a.y + w1 * c1.y + w2 * c2.y + w3 * b.y;
+  }
+  // The curve's point at t = 0.5, where XY Flow puts the label.
+  const labelX = a.x * 0.125 + c1.x * 0.375 + c2.x * 0.375 + b.x * 0.125;
+  const labelY = a.y * 0.125 + c1.y * 0.375 + c2.y * 0.375 + b.y * 0.125;
+  return polylineGeometry(pts, labelX, labelY);
+}
+
+/** XY Flow's `default` (bezier) edge. */
+export function bezierGeometry(input: RouteInput): EdgeGeometry {
+  const { source: a, target: b, sourceSide, targetSide } = input;
+  const curvature = input.curvature ?? 0.25;
+  return cubicGeometry(a, bezierControl(sourceSide, a.x, a.y, b.x, b.y, curvature), bezierControl(targetSide, b.x, b.y, a.x, a.y, curvature), b);
+}
+
+/** XY Flow's `simplebezier` edge. */
+export function simpleBezierGeometry(input: RouteInput): EdgeGeometry {
+  const { source: a, target: b, sourceSide, targetSide } = input;
+  return cubicGeometry(a, simpleControl(sourceSide, a.x, a.y, b.x, b.y), simpleControl(targetSide, b.x, b.y, a.x, a.y), b);
+}
+
+/** Geometry for any of the built-in path types. */
+export function edgePathGeometry(path: EdgePathType, input: RouteInput): EdgeGeometry {
+  switch (path) {
+    case "straight":
+      return straightGeometry(input);
+    case "step":
+      return stepGeometry(input);
+    case "bezier":
+      return bezierGeometry(input);
+    case "simplebezier":
+      return simpleBezierGeometry(input);
+    default:
+      return smoothStepGeometry(input);
+  }
 }
 
 /** Squared distance from a point to the polyline, in flow units. */

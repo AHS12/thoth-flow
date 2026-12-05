@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
   import { onMount, setContext, type Snippet } from "svelte";
-  import { mount, type FlowHandle, type FlowInstance, type FlowOptions } from "thoth-flow";
+  import { FLOW_CALLBACK_KEYS, FLOW_OPTION_KEYS, mount, type FlowHandle, type FlowInstance, type FlowOptions } from "thoth-flow";
   import { CONTEXT_KEY, portal, type FlowContext } from "./context.js";
 
   interface Props extends FlowOptions {
@@ -33,37 +33,16 @@
 
   onMount(() => {
     // Callbacks read the current props, so changing one never re-mounts the canvas.
-    const forward =
-      <K extends keyof FlowOptions>(key: K) =>
-      (...args: unknown[]) =>
+    const callbacks: Partial<FlowOptions> = {};
+    for (const key of FLOW_CALLBACK_KEYS) {
+      (callbacks as Record<string, unknown>)[key] = (...args: unknown[]) =>
         (options[key] as ((...a: unknown[]) => unknown) | undefined)?.(...args);
+    }
     const created = mount(container, {
       ...options,
-      onNodesChange: forward("onNodesChange"),
-      onEdgesChange: forward("onEdgesChange"),
-      onSelectionChange: forward("onSelectionChange"),
-      onConnect: forward("onConnect"),
-      onNodeClick: forward("onNodeClick"),
-      onNodeDoubleClick: forward("onNodeDoubleClick"),
-      onNodeDragStart: forward("onNodeDragStart"),
-      onNodeDrag: forward("onNodeDrag"),
-      onNodeDragStop: forward("onNodeDragStop"),
-      onNodeMouseEnter: forward("onNodeMouseEnter"),
-      onNodeMouseMove: forward("onNodeMouseMove"),
-      onNodeMouseLeave: forward("onNodeMouseLeave"),
-      onNodeContextMenu: forward("onNodeContextMenu"),
-      onEdgeClick: forward("onEdgeClick"),
-      onEdgeMouseEnter: forward("onEdgeMouseEnter"),
-      onEdgeMouseLeave: forward("onEdgeMouseLeave"),
-      onEdgeContextMenu: forward("onEdgeContextMenu"),
-      onEdgeControlDrag: forward("onEdgeControlDrag"),
-      onPaneClick: forward("onPaneClick"),
-      onPaneContextMenu: forward("onPaneContextMenu"),
-      onPaneMouseMove: forward("onPaneMouseMove"),
-      onViewportChange: forward("onViewportChange"),
-      onFrame: forward("onFrame"),
-      onFallback: forward("onFallback"),
-      onError: forward("onError"),
+      ...callbacks,
+      // Only consulted when the host passed one: without it a delete never waits.
+      onBeforeDelete: (elements) => options.onBeforeDelete?.(elements) ?? true,
       onInit: (mounted) => {
         instance = mounted;
         options.onInit?.(mounted);
@@ -80,27 +59,8 @@
   $effect(() => {
     // Read every option so the effect re-runs when any of them changes;
     // update() itself skips the ones whose value is the same.
-    const next: Partial<FlowOptions> = {
-      nodes: options.nodes,
-      edges: options.edges,
-      nodeTypes: options.nodeTypes,
-      edgeTypes: options.edgeTypes,
-      minZoom: options.minZoom,
-      maxZoom: options.maxZoom,
-      panOnDrag: options.panOnDrag,
-      selectionOnDrag: options.selectionOnDrag,
-      nodesDraggable: options.nodesDraggable,
-      nodesConnectable: options.nodesConnectable,
-      elementsSelectable: options.elementsSelectable,
-      zoomOnDoubleClick: options.zoomOnDoubleClick,
-      zoomOnScroll: options.zoomOnScroll,
-      snapToGrid: options.snapToGrid,
-      snapGrid: options.snapGrid,
-      connectionRadius: options.connectionRadius,
-      selectionMode: options.selectionMode,
-      background: options.background,
-      minimap: options.minimap,
-    };
+    const next: Partial<FlowOptions> = {};
+    for (const key of FLOW_OPTION_KEYS) (next as Record<string, unknown>)[key] = options[key];
     handle?.update(next);
   });
 </script>

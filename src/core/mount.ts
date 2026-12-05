@@ -5,10 +5,12 @@
  * over it: it forwards props to `update()` and puts its children into
  * `overlay` / `viewportLayer`.
  */
-import { Engine, type EngineCallbacks } from "./engine";
+import { Engine, type EngineCallbacks, type KeyCode } from "./engine";
+import { Controls, type ControlsOptions } from "./controls";
 import { MiniMap, type MiniMapOptions } from "./minimap";
 import type {
   Connection,
+  DeleteElements,
   EdgeChange,
   EdgeControlDrag,
   EdgeRenderers,
@@ -19,6 +21,7 @@ import type {
   NodeChange,
   NodeHoverInfo,
   NodeRenderers,
+  OnBeforeDelete,
   RendererKind,
   SelectionParams,
   Viewport,
@@ -63,6 +66,16 @@ export interface FlowCallbacks {
   /** Called once, when the canvas is ready. */
   onInit?: ((instance: FlowInstance) => void) | undefined;
   /**
+   * Runs before the Delete key or `deleteElements` removes anything. Return `false`
+   * to cancel, `true` to go ahead, or the subset to delete. May return a promise.
+   */
+  onBeforeDelete?: OnBeforeDelete | undefined;
+  onNodesDelete?: ((nodes: FlowNode[]) => void) | undefined;
+  onEdgesDelete?: ((edges: FlowEdge[]) => void) | undefined;
+  onDelete?: ((elements: DeleteElements) => void) | undefined;
+  /** The controls panel's lock button was pressed; `interactive` is the new state. */
+  onInteractiveChange?: ((interactive: boolean) => void) | undefined;
+  /**
    * WebGL2 could not start (or its context was lost and did not come back),
    * so the canvas switched to the Canvas 2D fallback. Everything keeps
    * working, only slower. `error` says why the GPU path was given up.
@@ -106,6 +119,41 @@ export interface FlowOptions extends FlowCallbacks {
    * never touches your node array.
    */
   selectionMode?: "props" | "internal" | undefined;
+  /** "full" (default): the selection box must contain a node. "partial": touching it is enough. */
+  boxSelectionMode?: "full" | "partial" | undefined;
+  /** Pointer travel in px before pressing a node turns into a drag. Default 3. */
+  nodeDragThreshold?: number | undefined;
+  /** Scroll the view when a dragged node nears the canvas edge. Default true. */
+  autoPanOnNodeDrag?: boolean | undefined;
+  /** Scroll the view when a connection being drawn nears the canvas edge. Default true. */
+  autoPanOnConnect?: boolean | undefined;
+  /** Scroll the view when the selection box nears the canvas edge. Default true. */
+  autoPanOnSelect?: boolean | undefined;
+  /** Fastest auto-pan in px per frame. Default 15. */
+  autoPanSpeed?: number | undefined;
+  /** Wheel and two-finger trackpad scroll pan the view; pinch still zooms. Default false. */
+  panOnScroll?: boolean | undefined;
+  /** Default "free". */
+  panOnScrollMode?: "free" | "vertical" | "horizontal" | undefined;
+  /** Default 0.5. */
+  panOnScrollSpeed?: number | undefined;
+  /** Trackpad pinch zooms. Default true. */
+  zoomOnPinch?: boolean | undefined;
+  /** Held while dragging to draw a selection box. Default "Shift"; null turns it off. */
+  selectionKeyCode?: KeyCode | null | undefined;
+  /** Held while clicking to add to the selection. Default ["Meta", "Control"]. */
+  multiSelectionKeyCode?: KeyCode | null | undefined;
+  /** Held while dragging to pan anywhere. Default "Space". */
+  panActivationKeyCode?: KeyCode | null | undefined;
+  /** Held to zoom with the wheel when wheel zoom is off. Default ["Meta", "Control"]. */
+  zoomActivationKeyCode?: KeyCode | null | undefined;
+  /**
+   * Deletes the selected nodes and edges. Default ["Backspace", "Delete"]; null turns
+   * it off. Only acts after a press inside this canvas and never while typing in a field.
+   */
+  deleteKeyCode?: KeyCode | null | undefined;
+  /** Edge labels and renderer decorations are skipped below this zoom. Default 0.3. */
+  edgeLabelMinZoom?: number | undefined;
   /** Dot grid drawn behind the canvas; `null` or omitted draws none. */
   background?: BackgroundOptions | null | undefined;
   /**
@@ -119,6 +167,11 @@ export interface FlowOptions extends FlowCallbacks {
    * and style it. Off by default. Can be switched on and off at any time.
    */
   minimap?: boolean | MiniMapOptions | undefined;
+  /**
+   * Shows zoom, fit view and lock buttons in a corner (XY Flow's `<Controls>`):
+   * `true` for the defaults, or options. Off by default.
+   */
+  controls?: boolean | ControlsOptions | undefined;
 }
 
 export interface FlowHandle extends FlowInstance {
@@ -138,6 +191,84 @@ export interface FlowHandle extends FlowInstance {
   destroy(): void;
 }
 
+/**
+ * Every option `update()` reacts to, for wrapper authors: forward these when
+ * they change. `defaultViewport`, `fitView` and `renderer` are read once at mount.
+ */
+export const FLOW_OPTION_KEYS = [
+  "nodes",
+  "edges",
+  "nodeTypes",
+  "edgeTypes",
+  "minZoom",
+  "maxZoom",
+  "panOnDrag",
+  "selectionOnDrag",
+  "nodesDraggable",
+  "nodesConnectable",
+  "elementsSelectable",
+  "zoomOnDoubleClick",
+  "zoomOnScroll",
+  "snapToGrid",
+  "snapGrid",
+  "connectionRadius",
+  "selectionMode",
+  "boxSelectionMode",
+  "nodeDragThreshold",
+  "autoPanOnNodeDrag",
+  "autoPanOnConnect",
+  "autoPanOnSelect",
+  "autoPanSpeed",
+  "panOnScroll",
+  "panOnScrollMode",
+  "panOnScrollSpeed",
+  "zoomOnPinch",
+  "selectionKeyCode",
+  "multiSelectionKeyCode",
+  "panActivationKeyCode",
+  "zoomActivationKeyCode",
+  "deleteKeyCode",
+  "edgeLabelMinZoom",
+  "background",
+  "minimap",
+  "controls",
+] as const satisfies readonly (keyof FlowOptions)[];
+
+/** Every callback `mount()` accepts, for wrapper authors. */
+export const FLOW_CALLBACK_KEYS = [
+  "onNodesChange",
+  "onEdgesChange",
+  "onSelectionChange",
+  "onConnect",
+  "onNodeClick",
+  "onNodeDoubleClick",
+  "onNodeDragStart",
+  "onNodeDrag",
+  "onNodeDragStop",
+  "onNodeMouseEnter",
+  "onNodeMouseMove",
+  "onNodeMouseLeave",
+  "onNodeContextMenu",
+  "onEdgeClick",
+  "onEdgeMouseEnter",
+  "onEdgeMouseLeave",
+  "onEdgeContextMenu",
+  "onEdgeControlDrag",
+  "onPaneClick",
+  "onPaneContextMenu",
+  "onPaneMouseMove",
+  "onViewportChange",
+  "onFrame",
+  "onInit",
+  "onFallback",
+  "onError",
+  "onBeforeDelete",
+  "onNodesDelete",
+  "onEdgesDelete",
+  "onDelete",
+  "onInteractiveChange",
+] as const satisfies readonly (keyof FlowCallbacks)[];
+
 const CONTEXT_RESTORE_GRACE_MS = 4000;
 const NO_STATS: FrameStats = { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: "webgl2" };
 const ORIGIN: Viewport = { x: 0, y: 0, zoom: 1 };
@@ -156,6 +287,22 @@ const ENGINE_OPTION_KEYS = [
   "snapGrid",
   "connectionRadius",
   "selectionMode",
+  "boxSelectionMode",
+  "nodeDragThreshold",
+  "autoPanOnNodeDrag",
+  "autoPanOnConnect",
+  "autoPanOnSelect",
+  "autoPanSpeed",
+  "panOnScroll",
+  "panOnScrollMode",
+  "panOnScrollSpeed",
+  "zoomOnPinch",
+  "selectionKeyCode",
+  "multiSelectionKeyCode",
+  "panActivationKeyCode",
+  "zoomActivationKeyCode",
+  "deleteKeyCode",
+  "edgeLabelMinZoom",
 ] as const satisfies readonly (keyof FlowOptions)[];
 
 function toError(error: unknown): Error {
@@ -197,6 +344,9 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
   let lostTimer: ReturnType<typeof setTimeout> | null = null;
   let destroyed = false;
   let minimap: MiniMap | null = null;
+  let controls: Controls | null = null;
+  /** Set by the controls panel's lock button: dragging, connecting and selecting are off. */
+  let locked = false;
 
   /** Creates, restyles or removes the minimap to match the `minimap` option. */
   const syncMiniMap = () => {
@@ -209,6 +359,36 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     const settings: MiniMapOptions = option === true ? {} : option;
     if (minimap) minimap.setOptions(settings);
     else minimap = new MiniMap(element, () => engine, settings);
+  };
+
+  /** Creates, restyles or removes the controls panel to match the `controls` option. */
+  const syncControls = () => {
+    const option = current.controls;
+    if (!option) {
+      controls?.destroy();
+      controls = null;
+      return;
+    }
+    const settings: ControlsOptions = option === true ? {} : option;
+    if (controls) {
+      controls.setOptions(settings);
+      return;
+    }
+    controls = new Controls(
+      element,
+      {
+        zoomIn: () => engine?.zoomIn(),
+        zoomOut: () => engine?.zoomOut(),
+        fitView: (options) => engine?.fitView(options),
+        setInteractive: (interactive) => {
+          locked = !interactive;
+          engine?.setOptions(engineOptions(current));
+          p().onInteractiveChange?.(interactive);
+        },
+      },
+      settings,
+      !locked,
+    );
   };
 
   const paintBackground = (viewport: Viewport) => {
@@ -234,14 +414,31 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     maxZoom: o.maxZoom ?? 2,
     panOnDrag: o.panOnDrag ?? true,
     selectionOnDrag: o.selectionOnDrag ?? false,
-    nodesDraggable: o.nodesDraggable ?? true,
-    nodesConnectable: o.nodesConnectable ?? true,
-    elementsSelectable: o.elementsSelectable ?? true,
+    nodesDraggable: !locked && (o.nodesDraggable ?? true),
+    nodesConnectable: !locked && (o.nodesConnectable ?? true),
+    elementsSelectable: !locked && (o.elementsSelectable ?? true),
     zoomOnDoubleClick: o.zoomOnDoubleClick ?? true,
     zoomOnScroll: o.zoomOnScroll ?? true,
     connectionRadius: o.connectionRadius ?? 20,
     selectionMode: o.selectionMode ?? "props",
     snapGrid: o.snapToGrid ? (o.snapGrid ?? ([15, 15] as const)) : null,
+    boxSelectionMode: o.boxSelectionMode ?? "full",
+    nodeDragThreshold: o.nodeDragThreshold ?? 3,
+    autoPanOnNodeDrag: o.autoPanOnNodeDrag ?? true,
+    autoPanOnConnect: o.autoPanOnConnect ?? true,
+    autoPanOnSelect: o.autoPanOnSelect ?? true,
+    autoPanSpeed: o.autoPanSpeed ?? 15,
+    panOnScroll: o.panOnScroll ?? false,
+    panOnScrollMode: o.panOnScrollMode ?? "free",
+    panOnScrollSpeed: o.panOnScrollSpeed ?? 0.5,
+    zoomOnPinch: o.zoomOnPinch ?? true,
+    // `undefined` means the default; `null` switches the key off.
+    selectionKeyCode: o.selectionKeyCode === undefined ? "Shift" : o.selectionKeyCode,
+    multiSelectionKeyCode: o.multiSelectionKeyCode === undefined ? ["Meta", "Control"] : o.multiSelectionKeyCode,
+    panActivationKeyCode: o.panActivationKeyCode === undefined ? "Space" : o.panActivationKeyCode,
+    zoomActivationKeyCode: o.zoomActivationKeyCode === undefined ? ["Meta", "Control"] : o.zoomActivationKeyCode,
+    deleteKeyCode: o.deleteKeyCode === undefined ? ["Backspace", "Delete"] : o.deleteKeyCode,
+    edgeLabelMinZoom: o.edgeLabelMinZoom ?? 0.3,
   });
 
   const callbacks: EngineCallbacks = {
@@ -267,6 +464,13 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     onPaneContextMenu: (event) => p().onPaneContextMenu?.(event),
     onPaneMouseMove: (event) => p().onPaneMouseMove?.(event),
     onViewportChange: (viewport) => p().onViewportChange?.(viewport),
+    onBeforeDelete: (elements) => {
+      const before = p().onBeforeDelete;
+      return before ? before(elements) : true;
+    },
+    onNodesDelete: (nodes) => p().onNodesDelete?.(nodes),
+    onEdgesDelete: (edges) => p().onEdgesDelete?.(edges),
+    onDelete: (elements) => p().onDelete?.(elements),
     // A lost context normally returns within moments; if it does not, carry on with Canvas 2D.
     onContextLost: () => {
       if (lostTimer) clearTimeout(lostTimer);
@@ -312,6 +516,12 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     getZoom: () => engine?.getViewport().zoom ?? 1,
     setViewport: (viewport, options) => engine?.setViewport(viewport, options),
     fitView: (options) => engine?.fitView(options),
+    setCenter: (x, y, options) => engine?.setCenter(x, y, options),
+    fitBounds: (bounds, options) => engine?.fitBounds(bounds, options),
+    getNodesBounds: (nodes) => engine?.getNodesBounds(nodes) ?? null,
+    deleteElements: (elements) => engine?.deleteElements(elements) ?? Promise.resolve({ deletedNodes: [], deletedEdges: [] }),
+    getIntersectingNodes: (node, partially) => engine?.getIntersectingNodes(node, partially) ?? [],
+    isNodeIntersecting: (node, area, partially) => engine?.isNodeIntersecting(node, area, partially) ?? false,
     zoomIn: (options) => engine?.zoomIn(options),
     zoomOut: (options) => engine?.zoomOut(options),
     zoomTo: (zoom, options) => engine?.zoomTo(zoom, options),
@@ -341,6 +551,7 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
       }
       if (current.background !== prev.background) engine.requestRender();
       if (current.minimap !== prev.minimap) syncMiniMap();
+      if (current.controls !== prev.controls) syncControls();
     },
 
     destroy() {
@@ -352,6 +563,8 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
       engine = null;
       minimap?.destroy();
       minimap = null;
+      controls?.destroy();
+      controls = null;
       element.remove();
     },
   };
@@ -412,6 +625,7 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
 
   const started = engine as Engine;
   syncMiniMap();
+  syncControls();
   if (started.renderer === "webgl2" || current.renderer === "canvas2d") configure(started);
   if (current.defaultViewport) {
     started.setViewport(current.defaultViewport);

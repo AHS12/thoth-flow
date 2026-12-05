@@ -33,6 +33,61 @@ export interface FlowNode {
   draggable?: boolean | undefined;
   selected?: boolean | undefined;
   zIndex?: number | undefined;
+  /** Not drawn, not hit-tested and not counted in bounds. Its edges are hidden too. */
+  hidden?: boolean | undefined;
+  /** `false` keeps the Delete key and `deleteElements` from removing the node. */
+  deletable?: boolean | undefined;
+  /**
+   * Only a press on this part of the node starts a drag: a region name returned by the
+   * node renderer's `hitRegion` (XY Flow takes a CSS selector here; a canvas has no DOM).
+   */
+  dragHandle?: string | undefined;
+}
+
+/** A colour as any CSS colour string or as an RGBA tuple. */
+export type ColorInput = string | RGBA;
+
+/** Arrowhead shapes, as in XY Flow's `MarkerType`. */
+export type EdgeMarkerType = "arrow" | "arrowclosed";
+
+/** An arrowhead at an edge end (XY Flow's `EdgeMarker`). Sizes are in flow units. */
+export interface EdgeMarker {
+  type: EdgeMarkerType;
+  /** Default: the edge's own colour. */
+  color?: ColorInput | undefined;
+  /** Default 12.5. */
+  width?: number | undefined;
+  /** Default 12.5. */
+  height?: number | undefined;
+  /** Line width of an open `arrow`. Default: the edge's width. */
+  strokeWidth?: number | undefined;
+}
+
+/** Text style of a built-in edge label. */
+export interface EdgeLabelStyle {
+  /** Default: 12 px system sans-serif. */
+  font?: FontSpec | undefined;
+  /** Default: dark grey. */
+  color?: ColorInput | undefined;
+}
+
+/** Background box behind a built-in edge label. */
+export interface EdgeLabelBgStyle {
+  /** Default: white. */
+  fill?: ColorInput | undefined;
+  stroke?: ColorInput | undefined;
+  strokeWidth?: number | undefined;
+}
+
+/** Path shapes for edges, named like XY Flow's built-in edge types. */
+export type EdgePathType = "smoothstep" | "step" | "straight" | "bezier" | "simplebezier";
+
+/** A rectangle in flow units. */
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export interface FlowEdge {
@@ -44,6 +99,22 @@ export interface FlowEdge {
   type?: string | undefined;
   data?: Record<string, unknown> | undefined;
   selected?: boolean | undefined;
+  /** Not drawn and not hit-tested. Edges of hidden nodes are hidden as well. */
+  hidden?: boolean | undefined;
+  /** `false` keeps the Delete key and `deleteElements` from removing the edge. */
+  deletable?: boolean | undefined;
+  /** Text drawn at the middle of the edge. */
+  label?: string | undefined;
+  labelStyle?: EdgeLabelStyle | undefined;
+  /** Draw a box behind the label. Default true. */
+  labelShowBg?: boolean | undefined;
+  labelBgStyle?: EdgeLabelBgStyle | undefined;
+  /** Horizontal and vertical space between the text and the box edge. Default [2, 4]. */
+  labelBgPadding?: readonly [number, number] | undefined;
+  /** Default 2. */
+  labelBgBorderRadius?: number | undefined;
+  markerStart?: EdgeMarkerType | EdgeMarker | undefined;
+  markerEnd?: EdgeMarkerType | EdgeMarker | undefined;
 }
 
 /** Same shape as XY Flow's NodePositionChange. */
@@ -70,8 +141,26 @@ export interface SelectionChange {
   selected: boolean;
 }
 
-export type NodeChange = NodePositionChange | NodeDimensionChange | SelectionChange;
-export type EdgeChange = SelectionChange;
+/** Same shape as XY Flow's NodeRemoveChange / EdgeRemoveChange. */
+export interface RemoveChange {
+  id: string;
+  type: "remove";
+}
+
+export type NodeChange = NodePositionChange | NodeDimensionChange | SelectionChange | RemoveChange;
+export type EdgeChange = SelectionChange | RemoveChange;
+
+/** What a delete removes; `onBeforeDelete` may return a smaller set. */
+export interface DeleteElements {
+  nodes: FlowNode[];
+  edges: FlowEdge[];
+}
+
+/**
+ * Called before nodes or edges are deleted (Delete key or `deleteElements`). Return
+ * `false` to cancel, `true` to go ahead, or the subset to delete instead. May be async.
+ */
+export type OnBeforeDelete = (elements: DeleteElements) => boolean | DeleteElements | Promise<boolean | DeleteElements>;
 
 /** Same shape as XY Flow's Connection. */
 export interface Connection {
@@ -244,8 +333,12 @@ export interface EdgeControl {
 
 export interface EdgeRenderer<E extends FlowEdge = FlowEdge> {
   style(edge: E, state: EdgeDrawState): EdgeStyle;
+  /** Shape of the path. Default "smoothstep". */
+  path?: EdgePathType | ((edge: E) => EdgePathType);
   /** Corner radius of the smooth-step path. */
   borderRadius?: number;
+  /** Bend of the bezier paths, as XY Flow's `curvature`. Default 0.25. */
+  curvature?: number;
   /** Optional user-set bend position, mirroring XY Flow's centerX / centerY. */
   center?(edge: E): { x?: number | undefined; y?: number | undefined };
   /** Decorations such as cardinality badges, drawn above nodes. */
@@ -318,6 +411,20 @@ export interface FlowInstance {
   getZoom(): number;
   setViewport(viewport: Viewport, options?: { duration?: number }): void;
   fitView(options?: FitViewOptions): void;
+  /** Centres the view on a flow point, keeping the zoom unless one is given. */
+  setCenter(x: number, y: number, options?: { zoom?: number; duration?: number }): void;
+  /** Fits a flow-space rectangle into the view. `padding` is a fraction of the view (default 0.1). */
+  fitBounds(bounds: Rect, options?: { padding?: number; duration?: number }): void;
+  /** Bounding box of the given nodes (all visible nodes when omitted), or null when there are none. */
+  getNodesBounds(nodes?: readonly { id: string }[]): Rect | null;
+  /**
+   * Deletes nodes and edges through the same path as the Delete key: connected edges
+   * go with their nodes, `deletable: false` is respected and `onBeforeDelete` runs.
+   */
+  deleteElements(elements: { nodes?: readonly { id: string }[]; edges?: readonly { id: string }[] }): Promise<{ deletedNodes: FlowNode[]; deletedEdges: FlowEdge[] }>;
+  /** Nodes overlapping a node or a rectangle; with `partially` false they must lie fully inside it. */
+  getIntersectingNodes(node: { id: string } | Rect, partially?: boolean): FlowNode[];
+  isNodeIntersecting(node: { id: string } | Rect, area: Rect, partially?: boolean): boolean;
   zoomIn(options?: { duration?: number }): void;
   zoomOut(options?: { duration?: number }): void;
   zoomTo(zoom: number, options?: { duration?: number }): void;

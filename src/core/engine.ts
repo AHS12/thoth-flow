@@ -4,28 +4,38 @@
  * only feeds it data and listens to callbacks.
  */
 import { Atlas, clearTextCaches, fontMetrics } from "./atlas";
-import { Batch, MODE_DASH, MODE_LINE, MODE_RECT, MODE_SHADOW, MODE_TEXT, type RenderBatch } from "./batch";
+import { Batch, MODE_DASH, MODE_LINE, MODE_RECT, MODE_SHADOW, MODE_TEXT, MODE_TRIANGLE, type RenderBatch } from "./batch";
 import { CanvasBatch } from "./canvas-batch";
 import { Recorder, type Cmd } from "./display-list";
-import { distanceToPolylineSq, smoothStepGeometry } from "./path";
-import { commandsToSvg, polylineToSvg } from "./svg";
+import { getViewportForBounds } from "./graph";
+import { parseColor } from "./color";
+import { distanceToPolylineSq, edgePathGeometry, smoothStepGeometry } from "./path";
+import { commandsToSvg, polylineToSvg, triangleToSvg } from "./svg";
 import {
   type Connection,
   type EdgeChange,
   type EdgeControl,
   type EdgeControlDrag,
+  type ColorInput,
   type EdgeGeometry,
+  type EdgeMarker,
+  type EdgeMarkerType,
+  type EdgePathType,
   type EdgeRenderer,
   type EdgeRenderers,
   type EdgeStyle,
   type FitViewOptions,
   type FlowEdge,
   type FlowNode,
+  type FontSpec,
   type FrameStats,
   type HandleDef,
   type HandlePosition,
+  type DeleteElements,
   type ImageExportOptions,
   type NodeChange,
+  type OnBeforeDelete,
+  type Rect,
   type NodeHoverInfo,
   type NodeRenderer,
   type NodeRenderers,
@@ -64,6 +74,89 @@ interface EdgeCache {
   decoration: Cmd[] | null;
   controls: readonly EdgeControl[] | null;
   decorationSelected: boolean;
+  /** Arrowheads in flow units, computed with the geometry; null when the edge has none. */
+  markers: MarkerGeometry[] | null;
+}
+
+interface MarkerGeometry {
+  closed: boolean;
+  tipX: number;
+  tipY: number;
+  leftX: number;
+  leftY: number;
+  rightX: number;
+  rightY: number;
+  /** Null: use the edge's colour. */
+  color: RGBA | null;
+  /** Line width of an open arrow in flow units; null: the edge's width. */
+  lineWidth: number | null;
+  /** Length of the arrow, for skipping it when it would be under a couple of pixels. */
+  size: number;
+}
+
+const PATH_TYPES: ReadonlySet<string> = new Set<EdgePathType>(["smoothstep", "step", "straight", "bezier", "simplebezier"]);
+const LABEL_FONT: FontSpec = { family: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', size: 10 };
+const LABEL_COLOR: RGBA = [0.13, 0.13, 0.13, 1];
+const LABEL_BG: RGBA = [1, 1, 1, 1];
+
+function colorOf(input: ColorInput | undefined, fallback: RGBA): RGBA {
+  if (input === undefined) return fallback;
+  return typeof input === "string" ? parseColor(input, fallback) : input;
+}
+
+function markerSpec(marker: EdgeMarkerType | EdgeMarker | undefined): EdgeMarker | null {
+  if (!marker) return null;
+  return typeof marker === "string" ? { type: marker } : marker;
+}
+
+/**
+ * An arrowhead with its tip on (x, y), pointing along (dx, dy). Same shape as
+ * XY Flow's SVG markers ("-5,-4 0,0 -5,4" in a 20-unit box of `width` × `height`,
+ * scaled by the edge's stroke width as `markerUnits="strokeWidth"` does).
+ */
+function markerAt(spec: EdgeMarker, x: number, y: number, dx: number, dy: number, edgeWidth: number): MarkerGeometry {
+  const length = Math.hypot(dx, dy) || 1;
+  const ux = dx / length;
+  const uy = dy / length;
+  const scale = Math.max(edgeWidth, 1);
+  const back = (5 / 20) * (spec.width ?? 12.5) * scale;
+  const half = (4 / 20) * (spec.height ?? 12.5) * scale;
+  const closed = spec.type === "arrowclosed";
+  // The closed marker is also stroked in XY Flow; grow it by that outline so both look the same size.
+  const grow = closed ? 0.5 * (spec.strokeWidth ?? 1) * ((spec.width ?? 12.5) / 20) * scale : 0;
+  const bx = x - ux * (back + grow);
+  const by = y - uy * (back + grow);
+  return {
+    closed,
+    tipX: x + ux * grow,
+    tipY: y + uy * grow,
+    leftX: bx - uy * (half + grow),
+    leftY: by + ux * (half + grow),
+    rightX: bx + uy * (half + grow),
+    rightY: by - ux * (half + grow),
+    color: spec.color === undefined ? null : colorOf(spec.color, [0, 0, 0, 1]),
+    lineWidth: spec.strokeWidth ?? null,
+    size: back,
+  };
+}
+
+/** Direction of the polyline at one end, pointing out of the path. */
+function endDirection(pts: Float32Array, atEnd: boolean): XY {
+  const n = pts.length;
+  if (atEnd) {
+    for (let i = n - 4; i >= 0; i -= 2) {
+      const dx = (pts[n - 2] as number) - (pts[i] as number);
+      const dy = (pts[n - 1] as number) - (pts[i + 1] as number);
+      if (dx !== 0 || dy !== 0) return { x: dx, y: dy };
+    }
+  } else {
+    for (let i = 2; i < n; i += 2) {
+      const dx = (pts[0] as number) - (pts[i] as number);
+      const dy = (pts[1] as number) - (pts[i + 1] as number);
+      if (dx !== 0 || dy !== 0) return { x: dx, y: dy };
+    }
+  }
+  return { x: 1, y: 0 };
 }
 
 interface Override {
@@ -101,6 +194,10 @@ export interface EngineCallbacks {
   onContextRestored?: (() => void) | undefined;
   /** Called after every rendered frame. */
   onFrame?: ((viewport: Viewport, stats: FrameStats) => void) | undefined;
+  onBeforeDelete?: OnBeforeDelete | undefined;
+  onNodesDelete?: ((nodes: FlowNode[]) => void) | undefined;
+  onEdgesDelete?: ((edges: FlowEdge[]) => void) | undefined;
+  onDelete?: ((elements: DeleteElements) => void) | undefined;
 }
 
 export interface EngineOptions {
@@ -127,7 +224,36 @@ export interface EngineOptions {
    * through `onSelectionChange`, which avoids touching node data at all.
    */
   selectionMode: "props" | "internal";
+  /** "full": a box selects nodes entirely inside it (default). "partial": touching the box is enough. */
+  boxSelectionMode: "full" | "partial";
+  /** Pointer travel in CSS px before a press on a node becomes a drag. */
+  nodeDragThreshold: number;
+  /** Scroll the view while a dragged node, connection or selection box nears the canvas edge. */
+  autoPanOnNodeDrag: boolean;
+  autoPanOnConnect: boolean;
+  autoPanOnSelect: boolean;
+  /** Fastest auto-pan, in CSS px per frame. */
+  autoPanSpeed: number;
+  /** Wheel and two-finger trackpad scroll pan instead of zooming. */
+  panOnScroll: boolean;
+  panOnScrollMode: "free" | "vertical" | "horizontal";
+  panOnScrollSpeed: number;
+  /** Trackpad pinch (Ctrl + wheel) zooms. */
+  zoomOnPinch: boolean;
+  /** Held while dragging on the pane (or a node) to draw a selection box. */
+  selectionKeyCode: KeyCode | null;
+  /** Held while clicking to add to or remove from the selection. */
+  multiSelectionKeyCode: KeyCode | null;
+  /** Held while dragging to pan, even over nodes or with `panOnDrag` off. */
+  panActivationKeyCode: KeyCode | null;
+  /** Held to zoom with the wheel when `zoomOnScroll` is off or `panOnScroll` is on. */
+  zoomActivationKeyCode: KeyCode | null;
+  /** Deletes the selected nodes and edges. */
+  deleteKeyCode: KeyCode | null;
 }
+
+/** A key name (`KeyboardEvent.key` or `.code`, e.g. "Delete", "Space", "Shift") or a list of alternatives. */
+export type KeyCode = string | readonly string[];
 
 const DEFAULT_OPTIONS: EngineOptions = {
   minZoom: 0.01,
@@ -143,7 +269,40 @@ const DEFAULT_OPTIONS: EngineOptions = {
   connectionRadius: 20,
   edgeLabelMinZoom: 0.3,
   selectionMode: "props",
+  boxSelectionMode: "full",
+  nodeDragThreshold: 3,
+  autoPanOnNodeDrag: true,
+  autoPanOnConnect: true,
+  autoPanOnSelect: true,
+  autoPanSpeed: 15,
+  panOnScroll: false,
+  panOnScrollMode: "free",
+  panOnScrollSpeed: 0.5,
+  zoomOnPinch: true,
+  selectionKeyCode: "Shift",
+  multiSelectionKeyCode: ["Meta", "Control"],
+  panActivationKeyCode: "Space",
+  zoomActivationKeyCode: ["Meta", "Control"],
+  deleteKeyCode: ["Backspace", "Delete"],
 };
+
+const MODIFIERS: Record<string, "shiftKey" | "ctrlKey" | "metaKey" | "altKey"> = { Shift: "shiftKey", Control: "ctrlKey", Meta: "metaKey", Alt: "altKey" };
+
+function keyList(code: KeyCode | null): readonly string[] {
+  return code === null ? [] : typeof code === "string" ? [code] : code;
+}
+
+/** True when a key event is one of `code`'s keys. "Space" also matches the " " key. */
+function isKey(code: KeyCode | null, event: KeyboardEvent): boolean {
+  return keyList(code).some((k) => event.key === k || event.code === k || (k === "Space" && event.key === " "));
+}
+
+/** Editable targets keep their keys: typing in an input must never delete nodes. */
+function isEditable(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+}
 
 const CELL = 1000;
 const MAX_CELLS_PER_NODE = 64;
@@ -155,6 +314,8 @@ const RASTER_BUDGET = 600;
 /** Nodes whose shorter side is below this many device pixels are drawn as a single chip. */
 const LOD_CHIP_PX = 14;
 const DRAG_THRESHOLD = 3;
+/** Distance from the canvas edge (CSS px) where auto-pan starts. */
+const AUTO_PAN_MARGIN = 40;
 const EDGE_HIT_PX = 6;
 const DOUBLE_CLICK_MS = 300;
 /** Radius of a connection handle's hit area, in flow units (XY Flow handles are 10px wide). */
@@ -168,6 +329,14 @@ const SELECTION_STROKE: RGBA = [0, 0.349, 0.863, 0.8];
 const NO_RADIUS = [0, 0, 0, 0] as const;
 const OPPOSITE: Record<Side, Side> = { left: "right", right: "left", top: "bottom", bottom: "top" };
 
+/** Whether `box` touches `area` (partially) or lies entirely inside it. */
+function overlaps(box: Rect, area: Rect, partially: boolean): boolean {
+  if (partially) {
+    return box.x <= area.x + area.width && box.x + box.width >= area.x && box.y <= area.y + area.height && box.y + box.height >= area.y;
+  }
+  return box.x >= area.x && box.y >= area.y && box.x + box.width <= area.x + area.width && box.y + box.height <= area.y + area.height;
+}
+
 const cellKey = (cx: number, cy: number) => (cx + 0x8000) * 0x10000 + (cy + 0x8000);
 
 type Mode = "pending" | "drag" | "pan" | "box" | "resize" | "control" | "connect" | "none";
@@ -180,7 +349,10 @@ interface Press {
   startFlow: XY;
   viewport: Viewport;
   mode: Mode;
-  shift: boolean;
+  /** The selection key was held at the press: the drag draws a selection box. */
+  boxKey: boolean;
+  /** The pan activation key was held at the press: the drag pans. */
+  panKey: boolean;
   nodeIndex: number;
   edge: FlowEdge | null;
   drag?: { primary: string; starts: Map<string, XY> };
@@ -262,6 +434,18 @@ export class Engine {
   private hoverNodeId: string | null = null;
   private hoverEdgeId: string | null = null;
   private lastClick = { time: 0, key: "" };
+  /** Non-modifier keys currently held (key and code names), for Space-to-pan and similar. */
+  private keys = new Set<string>();
+  /** True after a press inside this canvas until a press elsewhere: keyboard shortcuts apply. */
+  private active = false;
+  private autoPanFrame = 0;
+  private lastMove: { event: PointerEvent; x: number; y: number } | null = null;
+
+  /** 1 for a node with `hidden: true`; the index, culling and hit tests skip them. */
+  private hiddenFlags = new Uint8Array(0);
+  private hiddenCount = 0;
+  /** Edges that can be drawn: not hidden and not attached to a hidden node. Same array as `edges` when nothing is hidden. */
+  private drawEdges: readonly FlowEdge[] = [];
 
   /**
    * `renderer` picks the backend: "webgl2" (the default, GPU) or "canvas2d"
@@ -304,6 +488,10 @@ export class Engine {
     canvas.addEventListener("webglcontextlost", this.onContextLost);
     canvas.addEventListener("webglcontextrestored", this.onContextRestored);
     document.fonts?.addEventListener?.("loadingdone", this.onFontsLoaded);
+    window.addEventListener("keydown", this.onKeyDown);
+    window.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("blur", this.onWindowBlur);
+    document.addEventListener("pointerdown", this.onDocumentPointerDown, true);
 
     this.resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
@@ -378,6 +566,7 @@ export class Engine {
     this.edges = edges;
     this.edgeById.clear();
     for (const edge of edges) this.edgeById.set(edge.id, edge);
+    this.refreshDrawEdges();
     if (this.edgeCache.size > edges.length * 2 + 64) this.edgeCache.clear();
     if (this.options.selectionMode === "props") {
       this.selEdges.clear();
@@ -484,10 +673,13 @@ export class Engine {
       this.bw = new Float64Array(capacity);
       this.bh = new Float64Array(capacity);
       this.stamp = new Uint32Array(capacity);
+      this.hiddenFlags = new Uint8Array(capacity);
     }
     this.nodeIndex.clear();
     this.grid.clear();
     this.large = [];
+    const hiddenBefore = this.hiddenCount;
+    this.hiddenCount = 0;
     for (let i = 0; i < n; i++) {
       const node = nodes[i] as FlowNode;
       const cache = this.cacheFor(node);
@@ -496,6 +688,13 @@ export class Engine {
       this.by[i] = node.position.y;
       this.bw[i] = cache.width;
       this.bh[i] = cache.height;
+      // Hidden nodes stay addressable by id but never enter the spatial index.
+      if (node.hidden === true) {
+        this.hiddenFlags[i] = 1;
+        this.hiddenCount++;
+        continue;
+      }
+      this.hiddenFlags[i] = 0;
       const cx0 = Math.floor(node.position.x / CELL);
       const cy0 = Math.floor(node.position.y / CELL);
       const cx1 = Math.floor((node.position.x + cache.width) / CELL);
@@ -513,6 +712,25 @@ export class Engine {
         }
       }
     }
+    if (this.hiddenCount > 0 || hiddenBefore > 0) this.refreshDrawEdges();
+  }
+
+  /** Rebuilds the drawable edge list. Runs on data changes only, never per frame. */
+  private refreshDrawEdges(): void {
+    const edges = this.edges;
+    let anyHidden = this.hiddenCount > 0;
+    if (!anyHidden) for (const edge of edges) if (edge.hidden === true) { anyHidden = true; break; }
+    if (!anyHidden) {
+      this.drawEdges = edges;
+      return;
+    }
+    this.drawEdges = edges.filter((edge) => edge.hidden !== true && !this.isHiddenNode(edge.source) && !this.isHiddenNode(edge.target));
+  }
+
+  private isHiddenNode(id: string): boolean {
+    if (this.hiddenCount === 0) return false;
+    const i = this.nodeIndex.get(id);
+    return i !== undefined && this.hiddenFlags[i] === 1;
   }
 
   private overrideOf(i: number): Override | undefined {
@@ -565,7 +783,8 @@ export class Engine {
     const cy1 = Math.floor(y1 / CELL);
     const cells = (cx1 - cx0 + 1) * (cy1 - cy0 + 1);
     if (cells > n || cells > 20000) {
-      for (let i = 0; i < n; i++) test(i);
+      const hidden = this.hiddenCount > 0 ? this.hiddenFlags : null;
+      for (let i = 0; i < n; i++) if (!hidden || hidden[i] === 0) test(i);
     } else {
       const mark = ++this.stampValue;
       for (let cx = cx0; cx <= cx1; cx++) {
@@ -586,7 +805,7 @@ export class Engine {
       const seen = new Set(out);
       for (const [id, o] of this.overrides) {
         const i = this.nodeIndex.get(id);
-        if (i === undefined) continue;
+        if (i === undefined || (this.hiddenCount > 0 && this.hiddenFlags[i] === 1)) continue;
         const inside = o.x <= x1 && o.x + this.nodeW(i) >= x0 && o.y <= y1 && o.y + this.nodeH(i) >= y0;
         if (inside && !seen.has(i)) out.push(i);
         else if (!inside && seen.has(i)) out.splice(out.indexOf(i), 1);
@@ -674,9 +893,112 @@ export class Engine {
         if (i !== undefined) include(i);
       }
     } else {
-      for (let i = 0; i < this.nodes.length; i++) include(i);
+      for (let i = 0; i < this.nodes.length; i++) if (this.hiddenFlags[i] !== 1) include(i);
     }
     return x0 === Infinity ? null : { x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) };
+  }
+
+  setCenter(x: number, y: number, options: { zoom?: number; duration?: number } = {}): void {
+    const zoom = this.clampZoom(options.zoom ?? this.viewport.zoom);
+    this.setViewport({ x: this.cssWidth / 2 - x * zoom, y: this.cssHeight / 2 - y * zoom, zoom }, { duration: options.duration ?? 0 });
+  }
+
+  fitBounds(bounds: Rect, options: { padding?: number; duration?: number } = {}): void {
+    const viewport = getViewportForBounds(bounds, this.cssWidth, this.cssHeight, this.options.minZoom, this.options.maxZoom, options.padding ?? 0.1);
+    this.setViewport(viewport, { duration: options.duration ?? 0 });
+  }
+
+  getNodesBounds(nodes?: readonly { id: string }[]): Rect | null {
+    return this.boundsOf(nodes);
+  }
+
+  /** The rectangle of a node as shown (overrides applied), or the rectangle itself. */
+  private areaOf(target: { id: string } | Rect): Rect | null {
+    if ("id" in target) {
+      const i = this.nodeIndex.get(target.id);
+      return i === undefined ? null : { x: this.nodeX(i), y: this.nodeY(i), width: this.nodeW(i), height: this.nodeH(i) };
+    }
+    return target;
+  }
+
+  getIntersectingNodes(target: { id: string } | Rect, partially = true): FlowNode[] {
+    const area = this.areaOf(target);
+    if (!area) return [];
+    const hits: number[] = [];
+    this.query(area.x, area.y, area.x + area.width, area.y + area.height, hits);
+    const self = "id" in target ? target.id : null;
+    const out: FlowNode[] = [];
+    for (const i of hits) {
+      const node = this.nodes[i] as FlowNode;
+      if (node.id === self) continue;
+      const box = { x: this.nodeX(i), y: this.nodeY(i), width: this.nodeW(i), height: this.nodeH(i) };
+      if (overlaps(box, area, partially)) out.push(this.liveNode(i));
+    }
+    return out;
+  }
+
+  isNodeIntersecting(target: { id: string } | Rect, area: Rect, partially = true): boolean {
+    const box = this.areaOf(target);
+    return box !== null && overlaps(box, area, partially);
+  }
+
+  /**
+   * Removes nodes and edges: the Delete key and `deleteElements` both end here.
+   * Edges of deleted nodes go with them; `deletable: false` elements stay;
+   * `onBeforeDelete` can cancel or narrow the set. Emits `remove` changes.
+   */
+  async deleteElements(elements: { nodes?: readonly { id: string }[]; edges?: readonly { id: string }[] }): Promise<{ deletedNodes: FlowNode[]; deletedEdges: FlowEdge[] }> {
+    const none = { deletedNodes: [], deletedEdges: [] };
+    const nodes: FlowNode[] = [];
+    for (const { id } of elements.nodes ?? []) {
+      const node = this.getNode(id);
+      if (node && node.deletable !== false) nodes.push(node);
+    }
+    const wanted = new Set((elements.edges ?? []).map((e) => e.id));
+    let request: DeleteElements = { nodes, edges: this.edgesToDelete(nodes, wanted) };
+    if (request.nodes.length === 0 && request.edges.length === 0) return none;
+
+    const before = this.callbacks.onBeforeDelete;
+    if (before) {
+      // Await only a real promise, so a synchronous answer deletes in the same task as the key press.
+      const pending = before(request);
+      const answer = pending instanceof Promise ? await pending : pending;
+      if (answer === false || this.destroyed) return none;
+      if (answer !== true) {
+        // Whatever the host keeps, edges never outlive their nodes.
+        request = { nodes: answer.nodes, edges: this.edgesToDelete(answer.nodes, new Set(answer.edges.map((e) => e.id))) };
+      }
+    }
+    if (request.nodes.length === 0 && request.edges.length === 0) return none;
+
+    let selectionChanged = false;
+    for (const node of request.nodes) selectionChanged = this.selNodes.delete(node.id) || selectionChanged;
+    for (const edge of request.edges) selectionChanged = this.selEdges.delete(edge.id) || selectionChanged;
+    const cb = this.callbacks;
+    if (request.nodes.length) cb.onNodesChange?.(request.nodes.map((node) => ({ id: node.id, type: "remove" })));
+    if (request.edges.length) cb.onEdgesChange?.(request.edges.map((edge) => ({ id: edge.id, type: "remove" })));
+    if (request.nodes.length) cb.onNodesDelete?.(request.nodes);
+    if (request.edges.length) cb.onEdgesDelete?.(request.edges);
+    cb.onDelete?.(request);
+    if (selectionChanged) {
+      cb.onSelectionChange?.({
+        nodes: [...this.selNodes].map((id) => this.getNode(id)).filter((node): node is FlowNode => node !== undefined),
+        edges: [...this.selEdges].map((id) => this.edgeById.get(id)).filter((edge): edge is FlowEdge => edge !== undefined),
+      });
+    }
+    this.requestRender();
+    return { deletedNodes: request.nodes, deletedEdges: request.edges };
+  }
+
+  /** The wanted (deletable) edges plus every edge attached to a deleted node. */
+  private edgesToDelete(nodes: readonly FlowNode[], wanted: ReadonlySet<string>): FlowEdge[] {
+    const gone = new Set(nodes.map((node) => node.id));
+    const out: FlowEdge[] = [];
+    for (const edge of this.edges) {
+      if (gone.has(edge.source) || gone.has(edge.target)) out.push(edge);
+      else if (wanted.has(edge.id) && edge.deletable !== false) out.push(edge);
+    }
+    return out;
   }
 
   fitView(options: FitViewOptions = {}): void {
@@ -753,6 +1075,7 @@ export class Engine {
    */
   forEachNodeRect(visit: (node: FlowNode, x: number, y: number, w: number, h: number, color: RGBA | null, selected: boolean) => void): void {
     for (let i = 0; i < this.nodes.length; i++) {
+      if (this.hiddenFlags[i] === 1) continue;
       const node = this.nodes[i] as FlowNode;
       const selected = this.selNodes.has(node.id);
       const color = this.rendererOf(node)?.lodColor?.(node, { selected, dragging: false }) ?? null;
@@ -867,7 +1190,7 @@ export class Engine {
     const side = 4 / this.viewport.zoom;
     for (const id of this.selNodes) {
       const i = this.nodeIndex.get(id);
-      if (i === undefined) continue;
+      if (i === undefined || this.hiddenFlags[i] === 1) continue;
       const spec = this.resizeSpecOf(i);
       if (!spec) continue;
       const x = this.nodeX(i);
@@ -952,6 +1275,7 @@ export class Engine {
       }
     }
     if (event.button !== 0 && event.button !== 1) return;
+    this.active = true;
     cancelAnimationFrame(this.animation);
     const p = this.local(event);
     const flow = this.localToFlow(p.x, p.y);
@@ -963,11 +1287,12 @@ export class Engine {
       startFlow: flow,
       viewport: { ...this.viewport },
       mode: "pending",
-      shift: event.shiftKey,
+      boxKey: this.isHeld(this.options.selectionKeyCode, event),
+      panKey: this.isHeld(this.options.panActivationKeyCode, event),
       nodeIndex: -1,
       edge: null,
     };
-    if (event.button === 0) {
+    if (event.button === 0 && !press.panKey) {
       const resize = this.options.nodesDraggable ? this.pickResize(flow) : null;
       const control = resize ? null : this.pickControl(flow);
       const handle = resize || control || !this.options.nodesConnectable ? null : this.pickHandle(flow, "source", HANDLE_HIT);
@@ -999,14 +1324,16 @@ export class Engine {
       press.mode = "connect";
     } else {
       const node = press.nodeIndex >= 0 ? (this.nodes[press.nodeIndex] as FlowNode) : null;
-      if (press.button === 0 && press.shift && this.options.elementsSelectable) {
-        // Shift always draws a selection box, even when the drag starts on a node.
+      if (press.panKey) {
+        press.mode = "pan";
+      } else if (press.button === 0 && press.boxKey && this.options.elementsSelectable) {
+        // The selection key always draws a selection box, even when the drag starts on a node.
         press.mode = "box";
         press.box = { ...press.startFlow };
-      } else if (node && press.button === 0 && this.options.nodesDraggable && node.draggable !== false) {
+      } else if (node && press.button === 0 && this.options.nodesDraggable && node.draggable !== false && this.onDragHandle(press.nodeIndex, press.startFlow)) {
         // Dragging an unselected node selects it first, as XY Flow does.
         if (this.options.elementsSelectable && !this.selNodes.has(node.id)) {
-          const additive = event.ctrlKey || event.metaKey;
+          const additive = this.isHeld(this.options.multiSelectionKeyCode, event);
           this.select(new Set(additive ? [...this.selNodes, node.id] : [node.id]), additive ? new Set(this.selEdges) : new Set());
         }
         const ids = this.selNodes.has(node.id) ? [...this.selNodes] : [node.id];
@@ -1019,6 +1346,9 @@ export class Engine {
         press.drag = { primary: node.id, starts };
         press.mode = "drag";
         this.callbacks.onNodeDragStart?.(event, this.liveNode(press.nodeIndex), this.nodesOf(starts.keys()));
+      } else if (node && press.button === 0) {
+        // A press on a node that may not be dragged (or outside its drag handle) never pans.
+        press.mode = "none";
       } else if (press.button === 0 && this.options.elementsSelectable && !this.options.panOnDrag && this.options.selectionOnDrag) {
         press.mode = "box";
         press.box = { ...press.startFlow };
@@ -1051,19 +1381,28 @@ export class Engine {
       this.updateHover(event, p);
       return;
     }
-    const dx = p.x - press.startX;
-    const dy = p.y - press.startY;
     if (press.mode === "pending") {
-      if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+      const threshold = press.nodeIndex >= 0 && !press.panKey && !press.boxKey ? this.options.nodeDragThreshold : DRAG_THRESHOLD;
+      if (Math.hypot(p.x - press.startX, p.y - press.startY) < threshold) return;
       this.beginGesture(press, event);
     }
+    this.lastMove = { event, x: p.x, y: p.y };
+    this.updateGesture(press, event, p);
+    this.maybeAutoPan(press);
+  };
+
+  /** Applies the pointer position to the active gesture. Also re-run by auto-pan after the view moves. */
+  private updateGesture(press: Press, event: PointerEvent, p: XY): void {
+    const dx = p.x - press.startX;
+    const dy = p.y - press.startY;
     const zoom = this.viewport.zoom;
     const flow = this.localToFlow(p.x, p.y);
 
     if (press.mode === "drag" && press.drag) {
       const start = press.drag.starts.get(press.drag.primary) ?? { x: 0, y: 0 };
-      let x = start.x + dx / zoom;
-      let y = start.y + dy / zoom;
+      // Measured in flow space, so the node stays under the cursor when the view moves mid-drag.
+      let x = start.x + flow.x - press.startFlow.x;
+      let y = start.y + flow.y - press.startFlow.y;
       const snap = this.options.snapGrid;
       if (snap) {
         x = Math.round(x / snap[0]) * snap[0];
@@ -1086,9 +1425,10 @@ export class Engine {
       const hits: number[] = [];
       this.query(x0, y0, x1, y1, hits);
       const selected = new Set<string>();
+      const partial = this.options.boxSelectionMode === "partial";
       for (const i of hits) {
-        // Only nodes fully inside the box, XY Flow's default selection mode.
-        if (this.nodeX(i) >= x0 && this.nodeY(i) >= y0 && this.nodeX(i) + this.nodeW(i) <= x1 && this.nodeY(i) + this.nodeH(i) <= y1) {
+        // `query` returns every node touching the box; "full" keeps only those entirely inside.
+        if (partial || this.nodeX(i) >= x0 && this.nodeY(i) >= y0 && this.nodeX(i) + this.nodeW(i) <= x1 && this.nodeY(i) + this.nodeH(i) <= y1) {
           selected.add((this.nodes[i] as FlowNode).id);
         }
       }
@@ -1119,12 +1459,66 @@ export class Engine {
       press.connect.target = this.pickHandle(flow, "target", this.options.connectionRadius);
       this.requestRender();
     }
+  }
+
+  /** Whether a gesture of this kind should scroll the view near the edge. */
+  private autoPans(press: Press): boolean {
+    const o = this.options;
+    return (press.mode === "drag" && o.autoPanOnNodeDrag) || (press.mode === "connect" && o.autoPanOnConnect) || (press.mode === "box" && o.autoPanOnSelect);
+  }
+
+  /** Pan velocity (CSS px per frame) for a pointer near the canvas edge; zero away from it. */
+  private autoPanVelocity(x: number, y: number): XY {
+    const speed = this.options.autoPanSpeed;
+    const pull = (d: number) => (d < AUTO_PAN_MARGIN ? speed * Math.min(1, (AUTO_PAN_MARGIN - Math.max(d, 0)) / AUTO_PAN_MARGIN) : 0);
+    return {
+      x: pull(x) - pull(this.cssWidth - x),
+      y: pull(y) - pull(this.cssHeight - y),
+    };
+  }
+
+  /** Starts the auto-pan loop when a gesture nears the edge. It stops by itself when the pointer leaves the margin. */
+  private maybeAutoPan(press: Press): void {
+    if (this.autoPanFrame || !this.lastMove || !this.autoPans(press)) return;
+    const v = this.autoPanVelocity(this.lastMove.x, this.lastMove.y);
+    if (v.x === 0 && v.y === 0) return;
+    this.autoPanFrame = requestAnimationFrame(this.autoPanTick);
+  }
+
+  private autoPanTick = (): void => {
+    this.autoPanFrame = 0;
+    const press = this.press;
+    const last = this.lastMove;
+    if (!press || !last || this.destroyed || !this.autoPans(press)) return;
+    const v = this.autoPanVelocity(last.x, last.y);
+    if (v.x === 0 && v.y === 0) return;
+    this.applyViewport({ x: this.viewport.x + v.x, y: this.viewport.y + v.y, zoom: this.viewport.zoom });
+    // The pointer has not moved on screen, but the flow under it has: update the gesture to match.
+    this.updateGesture(press, last.event, { x: last.x, y: last.y });
+    this.autoPanFrame = requestAnimationFrame(this.autoPanTick);
   };
+
+  /** True when the node has no drag handle, or the point is on it. */
+  private onDragHandle(i: number, flow: XY): boolean {
+    const node = this.nodes[i] as FlowNode;
+    if (!node.dragHandle) return true;
+    return this.rendererOf(node)?.hitRegion?.(node, flow.x - this.nodeX(i), flow.y - this.nodeY(i)) === node.dragHandle;
+  }
+
+  /** Whether one of `code`'s keys is down. Modifiers are read from the event itself, which is always exact. */
+  private isHeld(code: KeyCode | null, event: MouseEvent | KeyboardEvent): boolean {
+    for (const k of keyList(code)) {
+      const modifier = MODIFIERS[k];
+      if (modifier ? event[modifier] : this.keys.has(k)) return true;
+    }
+    return false;
+  }
 
   private cancelPress(): void {
     const press = this.press;
     if (!press) return;
     this.press = null;
+    this.stopAutoPan();
     if (press.mode === "drag" || press.mode === "resize") this.clearOverrides();
     this.canvas.style.cursor = "";
     this.requestRender();
@@ -1138,6 +1532,7 @@ export class Engine {
     const press = this.press;
     if (!press || press.pointerId !== event.pointerId) return;
     this.press = null;
+    this.stopAutoPan();
     this.canvas.style.cursor = "";
     if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
     const cancelled = event.type === "pointercancel";
@@ -1186,7 +1581,7 @@ export class Engine {
     // A press that never moved is a click.
     const node = press.nodeIndex >= 0 ? (this.nodes[press.nodeIndex] as FlowNode) : null;
     const edge = press.edge;
-    const additive = event.ctrlKey || event.metaKey;
+    const additive = this.isHeld(this.options.multiSelectionKeyCode, event);
     const key = node ? `n:${node.id}` : edge ? `e:${edge.id}` : "pane";
     const now = performance.now();
     const isDouble = now - this.lastClick.time < DOUBLE_CLICK_MS && this.lastClick.key === key;
@@ -1246,7 +1641,7 @@ export class Engine {
       edge = hit.edge;
       if (this.options.nodesConnectable && this.pickHandle(flow, "source", HANDLE_HIT)) cursor = "crosshair";
       else if (edge) cursor = "pointer";
-      else if (nodeIndex >= 0) cursor = this.options.nodesDraggable && (this.nodes[nodeIndex] as FlowNode).draggable !== false ? "grab" : "default";
+      else if (nodeIndex >= 0) cursor = this.options.nodesDraggable && (this.nodes[nodeIndex] as FlowNode).draggable !== false && this.onDragHandle(nodeIndex, flow) ? "grab" : "default";
     }
     this.canvas.style.cursor = cursor;
 
@@ -1286,13 +1681,76 @@ export class Engine {
   };
 
   private onWheel = (event: WheelEvent): void => {
-    if (!this.options.zoomOnScroll && !event.ctrlKey) return;
+    const o = this.options;
+    // Browsers report a trackpad pinch as a wheel event with ctrlKey set.
+    const pinch = event.ctrlKey && o.zoomOnPinch;
+    const zoomKey = this.isHeld(o.zoomActivationKeyCode, event);
+    if (!pinch && o.panOnScroll && !zoomKey) {
+      event.preventDefault();
+      cancelAnimationFrame(this.animation);
+      const scale = event.deltaMode === 1 ? 20 : event.deltaMode ? this.cssHeight : 1;
+      let dx = event.deltaX * scale;
+      let dy = event.deltaY * scale;
+      // Shift + wheel on a mouse scrolls sideways, as on a page.
+      if (event.shiftKey && dx === 0 && o.panOnScrollMode !== "vertical") {
+        dx = dy;
+        dy = 0;
+      }
+      if (o.panOnScrollMode === "vertical") dx = 0;
+      if (o.panOnScrollMode === "horizontal") dy = 0;
+      const speed = o.panOnScrollSpeed;
+      this.applyViewport({ x: this.viewport.x - dx * speed, y: this.viewport.y - dy * speed, zoom: this.viewport.zoom });
+      return;
+    }
+    if (!pinch && !zoomKey && !(o.zoomOnScroll && !o.panOnScroll)) return;
+    if (event.ctrlKey && !o.zoomOnPinch && !zoomKey) return;
     event.preventDefault();
     cancelAnimationFrame(this.animation);
     const p = this.local(event);
     const unit = event.deltaMode === 1 ? 0.05 : event.deltaMode ? 1 : 0.002;
     const factor = Math.pow(2, -event.deltaY * unit * (event.ctrlKey ? 10 : 1));
     this.zoomAt(p.x, p.y, this.viewport.zoom * factor);
+  };
+
+  private stopAutoPan(): void {
+    cancelAnimationFrame(this.autoPanFrame);
+    this.autoPanFrame = 0;
+    this.lastMove = null;
+  }
+
+  // ------------------------------------------------------------ keyboard
+
+  /** A press anywhere outside this canvas makes another part of the page the keyboard's target. */
+  private onDocumentPointerDown = (event: PointerEvent): void => {
+    if (event.target !== this.canvas) this.active = false;
+  };
+
+  private onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== "Shift" && event.key !== "Control" && event.key !== "Meta" && event.key !== "Alt") {
+      this.keys.add(event.key);
+      this.keys.add(event.code);
+      if (event.key === " ") this.keys.add("Space");
+    }
+    if (!this.active || event.defaultPrevented || isEditable(event.target)) return;
+    if (isKey(this.options.panActivationKeyCode, event) && event.key === " ") {
+      // Keep the page from scrolling while Space is used to pan the canvas.
+      event.preventDefault();
+    }
+    if (!event.repeat && isKey(this.options.deleteKeyCode, event) && (this.selNodes.size > 0 || this.selEdges.size > 0)) {
+      event.preventDefault();
+      void this.deleteElements({ nodes: [...this.selNodes].map((id) => ({ id })), edges: [...this.selEdges].map((id) => ({ id })) });
+    }
+  };
+
+  private onKeyUp = (event: KeyboardEvent): void => {
+    this.keys.delete(event.key);
+    this.keys.delete(event.code);
+    if (event.key === " ") this.keys.delete("Space");
+  };
+
+  /** Keys released while the window was in the background never send keyup. */
+  private onWindowBlur = (): void => {
+    this.keys.clear();
   };
 
   /** The native event is left alone so a host menu can open on it. */
@@ -1573,26 +2031,60 @@ export class Engine {
       const center = renderer?.center?.(edge);
       const a = this.endpoint(source, si, edge.sourceHandle, "source");
       const b = this.endpoint(target, ti, edge.targetHandle, "target");
+      const geometry = edgePathGeometry(this.pathOf(edge, renderer), {
+        source: a, sourceSide: a.side, target: b, targetSide: b.side,
+        centerX: center?.x, centerY: center?.y,
+        borderRadius: renderer?.borderRadius ?? 5,
+        ...(renderer?.curvature !== undefined ? { curvature: renderer.curvature } : {}),
+      });
       entry = {
         source, target, sx, sy, tx, ty, edge, version: this.version,
-        geometry: smoothStepGeometry({
-          source: a, sourceSide: a.side, target: b, targetSide: b.side,
-          centerX: center?.x, centerY: center?.y,
-          borderRadius: renderer?.borderRadius ?? 5,
-        }),
+        geometry,
         decoration: null,
         controls: null,
         decorationSelected: false,
+        markers: this.markersOf(edge, geometry),
       };
       this.edgeCache.set(edge.id, entry);
     }
     return entry;
   }
 
+  /**
+   * The path shape: the edge's own renderer decides; an edge whose `type` names a
+   * built-in path ("straight", "bezier", ...) and has no renderer of that name uses
+   * that path with the default renderer's style. Otherwise smooth step.
+   */
+  private pathOf(edge: FlowEdge, renderer: EdgeRenderer | undefined): EdgePathType {
+    const own = edge.type !== undefined ? this.edgeRenderers[edge.type] : undefined;
+    if (!own && edge.type !== undefined && PATH_TYPES.has(edge.type)) return edge.type as EdgePathType;
+    const path = renderer?.path;
+    if (path === undefined) return "smoothstep";
+    return typeof path === "function" ? path(edge) : path;
+  }
+
+  private markersOf(edge: FlowEdge, geometry: EdgeGeometry): MarkerGeometry[] | null {
+    const start = markerSpec(edge.markerStart);
+    const end = markerSpec(edge.markerEnd);
+    if (!start && !end) return null;
+    const width = this.edgeRendererOf(edge)?.style(edge, { selected: false }).width ?? 1;
+    const pts = geometry.points;
+    const out: MarkerGeometry[] = [];
+    if (start) {
+      const d = endDirection(pts, false);
+      out.push(markerAt(start, pts[0] as number, pts[1] as number, d.x, d.y, width));
+    }
+    if (end) {
+      const d = endDirection(pts, true);
+      out.push(markerAt(end, pts[pts.length - 2] as number, pts[pts.length - 1] as number, d.x, d.y, width));
+    }
+    return out;
+  }
+
   private collectEdges(x0: number, y0: number, x1: number, y1: number): void {
     const visible = this.visibleEdges;
     visible.length = 0;
-    for (const edge of this.edges) {
+    for (const edge of this.drawEdges) {
       const si = this.nodeIndex.get(edge.source);
       const ti = this.nodeIndex.get(edge.target);
       if (si === undefined || ti === undefined) continue;
@@ -1651,6 +2143,7 @@ export class Engine {
       const style = this.edgeStyle(entry.edge);
       const pts = entry.geometry.points;
       this.emitPolyline(pts, style.color, style.width);
+      if (entry.markers) this.emitMarkers(entry.markers, style);
 
       const dash = style.dash;
       if (dash && dash.width * s >= 0.75 && !this.exporting) {
@@ -1677,13 +2170,66 @@ export class Engine {
     }
   }
 
+  private emitMarkers(markers: readonly MarkerGeometry[], style: EdgeStyle): void {
+    const s = this.s;
+    for (const m of markers) {
+      // Under a couple of device pixels an arrowhead is noise; skip it like other tiny details.
+      if (m.size * s < 2) continue;
+      const color = m.color ?? style.color;
+      const tx = m.tipX * s + this.tx;
+      const ty = m.tipY * s + this.ty;
+      const lx = m.leftX * s + this.tx;
+      const ly = m.leftY * s + this.ty;
+      const rx = m.rightX * s + this.tx;
+      const ry = m.rightY * s + this.ty;
+      if (Math.max(tx, lx, rx) < -2 || Math.max(ty, ly, ry) < -2 || Math.min(tx, lx, rx) > this.deviceWidth + 2 || Math.min(ty, ly, ry) > this.deviceHeight + 2) continue;
+      if (m.closed) {
+        const o = this.emitQuad(MODE_TRIANGLE, Math.min(tx, lx, rx), Math.min(ty, ly, ry), Math.max(tx, lx, rx), Math.max(ty, ly, ry), color, 1, tx, ty, lx, ly, 0, 1);
+        this.batch.data[o + 8] = rx;
+        this.batch.data[o + 9] = ry;
+      } else {
+        const widthFlow = m.lineWidth ?? style.width;
+        const pts = new Float32Array([m.leftX, m.leftY, m.tipX, m.tipY, m.rightX, m.rightY]);
+        this.emitPolyline(pts, color, widthFlow);
+      }
+    }
+  }
+
+  /** The built-in label of an edge (XY Flow's `label` props), recorded like a renderer decoration. */
+  private recordLabel(edge: FlowEdge, geometry: EdgeGeometry, recorder: Recorder): void {
+    const text = edge.label;
+    if (!text) return;
+    const font = edge.labelStyle?.font ?? LABEL_FONT;
+    const color = colorOf(edge.labelStyle?.color, LABEL_COLOR);
+    const x = geometry.labelX;
+    const y = geometry.labelY;
+    let background: RGBA | undefined;
+    if (edge.labelShowBg !== false) {
+      const bg = edge.labelBgStyle;
+      const fill = colorOf(bg?.fill, LABEL_BG);
+      const [padX, padY] = edge.labelBgPadding ?? [2, 4];
+      const width = recorder.measureText(text, font) + padX * 2;
+      const height = font.size * 1.2 + padY * 2;
+      const stroke = bg?.stroke !== undefined ? colorOf(bg.stroke, fill) : undefined;
+      recorder.rect(x - width / 2, y - height / 2, width, height, {
+        fill,
+        ...(stroke ? { stroke, strokeWidth: bg?.strokeWidth ?? 1 } : {}),
+        radius: edge.labelBgBorderRadius ?? 2,
+      });
+      // Over an opaque box the text can use the browser's subpixel anti-aliasing.
+      if (fill[3] >= 1) background = fill;
+    }
+    recorder.text(text, x, y, { font, color, align: "center", ...(background ? { background } : {}) });
+  }
+
   private decorationOf(entry: EdgeCache): Cmd[] | null {
     const renderer = this.edgeRendererOf(entry.edge);
-    if (!renderer?.decorate) return null;
+    if (!renderer?.decorate && !entry.edge.label) return null;
     const selected = this.selEdges.has(entry.edge.id);
     if (!entry.decoration || entry.decorationSelected !== selected) {
       const recorder = new Recorder();
-      renderer.decorate(entry.edge, entry.geometry, recorder, { selected });
+      this.recordLabel(entry.edge, entry.geometry, recorder);
+      renderer?.decorate?.(entry.edge, entry.geometry, recorder, { selected });
       entry.decoration = recorder.cmds;
       entry.controls = null;
       entry.decorationSelected = selected;
@@ -1705,7 +2251,7 @@ export class Engine {
     if (this.selNodes.size > 0 && this.selNodes.size <= 64 && this.options.nodesDraggable && !this.exporting) {
       for (const id of this.selNodes) {
         const i = this.nodeIndex.get(id);
-        if (i === undefined) continue;
+        if (i === undefined || this.hiddenFlags[i] === 1) continue;
         const spec = this.resizeSpecOf(i);
         if (!spec) continue;
         const x = this.nodeX(i);
@@ -1915,7 +2461,7 @@ export class Engine {
     const padding = options.padding ?? 40;
     const width = bounds.width + padding * 2;
     const height = bounds.height + padding * 2;
-    const order = this.nodes.map((_, i) => i).sort((a, b) => ((this.nodes[a] as FlowNode).zIndex ?? 0) - ((this.nodes[b] as FlowNode).zIndex ?? 0) || a - b);
+    const order = this.nodes.map((_, i) => i).filter((i) => this.hiddenFlags[i] !== 1).sort((a, b) => ((this.nodes[a] as FlowNode).zIndex ?? 0) - ((this.nodes[b] as FlowNode).zIndex ?? 0) || a - b);
 
     const nodeMarkup = (i: number): string => {
       const node = this.nodes[i] as FlowNode;
@@ -1939,15 +2485,22 @@ export class Engine {
     let labels = "";
     const savedSelection = this.selEdges;
     this.selEdges = new Set();
-    for (const edge of this.edges) {
+    for (const edge of this.drawEdges) {
       const entry = this.entryFor(edge);
       if (!entry) continue;
       const style = this.edgeStyle(edge);
       lines += polylineToSvg(entry.geometry.points, style.color, style.width);
+      for (const m of entry.markers ?? []) {
+        const color = m.color ?? style.color;
+        lines += m.closed
+          ? triangleToSvg(m.tipX, m.tipY, m.leftX, m.leftY, m.rightX, m.rightY, color)
+          : polylineToSvg(new Float32Array([m.leftX, m.leftY, m.tipX, m.tipY, m.rightX, m.rightY]), color, m.lineWidth ?? style.width);
+      }
       const renderer = this.edgeRendererOf(edge);
-      if (renderer?.decorate) {
+      if (renderer?.decorate || edge.label) {
         const recorder = new Recorder();
-        renderer.decorate(edge, entry.geometry, recorder, { selected: false });
+        this.recordLabel(edge, entry.geometry, recorder);
+        renderer?.decorate?.(edge, entry.geometry, recorder, { selected: false });
         labels += commandsToSvg(recorder.cmds, 0, 0);
       }
     }
@@ -1984,6 +2537,11 @@ export class Engine {
     canvas.removeEventListener("webglcontextlost", this.onContextLost);
     canvas.removeEventListener("webglcontextrestored", this.onContextRestored);
     document.fonts?.removeEventListener?.("loadingdone", this.onFontsLoaded);
+    window.removeEventListener("keydown", this.onKeyDown);
+    window.removeEventListener("keyup", this.onKeyUp);
+    window.removeEventListener("blur", this.onWindowBlur);
+    document.removeEventListener("pointerdown", this.onDocumentPointerDown, true);
+    cancelAnimationFrame(this.autoPanFrame);
     // By default the GL context goes with the canvas element: forcing loseContext() on a
     // canvas the caller keeps (React StrictMode mounts twice on one canvas) would break it.
     if (options.releaseContext) this.gl?.getExtension("WEBGL_lose_context")?.loseContext();
