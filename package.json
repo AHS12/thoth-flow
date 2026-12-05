@@ -1,0 +1,123 @@
+{
+  "name": "thoth-flow",
+  "version": "0.1.0",
+  "description": "GPU-rendered node and edge canvas with an XY Flow-shaped API, for React, Vue, Svelte and plain JavaScript.",
+  "keywords": [
+    "diagram",
+    "flow",
+    "graph",
+    "node-editor",
+    "webgl",
+    "webgl2",
+    "gpu",
+    "canvas",
+    "xyflow",
+    "react-flow",
+    "react",
+    "vue",
+    "svelte",
+    "web-component"
+  ],
+  "author": "Azizul Hakim",
+  "license": "MIT",
+  "homepage": "https://thoth-flow.ahs12.xyz",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AHS12/thoth-flow.git"
+  },
+  "bugs": {
+    "url": "https://github.com/AHS12/thoth-flow/issues"
+  },
+  "type": "module",
+  "sideEffects": [
+    "./dist/element/**"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/core/index.d.ts",
+      "default": "./dist/core/index.js"
+    },
+    "./react": {
+      "types": "./dist/react/index.d.ts",
+      "default": "./dist/react/index.js"
+    },
+    "./vue": {
+      "types": "./dist/vue/index.d.ts",
+      "default": "./dist/vue/index.js"
+    },
+    "./svelte": {
+      "types": "./dist/svelte/index.d.ts",
+      "svelte": "./dist/svelte/index.js",
+      "default": "./dist/svelte/index.js"
+    },
+    "./element": {
+      "types": "./dist/element/index.d.ts",
+      "default": "./dist/element/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "pnpm run clean && tsup && svelte-package -i src/svelte -o dist/svelte",
+    "dev": "tsup --watch",
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "type-check": "tsc --noEmit && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "check:package": "publint --strict && attw --pack . --profile esm-only --exclude-entrypoints ./svelte",
+    "check": "pnpm run type-check && pnpm run lint && pnpm run test && pnpm run build && pnpm run check:package",
+    "examples:build": "pnpm --filter \"./examples/*\" run build",
+    "docs:dev": "pnpm --filter thoth-flow-website run dev",
+    "docs:build": "pnpm --filter thoth-flow-website run build",
+    "changeset": "changeset",
+    "prepublishOnly": "pnpm run check"
+  },
+  "peerDependencies": {
+    "react": ">=18",
+    "react-dom": ">=18",
+    "svelte": ">=5",
+    "vue": ">=3.4"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "svelte": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
+    "@changesets/cli": "^3.1.0",
+    "@eslint/js": "^10.0.1",
+    "@sveltejs/package": "^3.0.3",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^10.16.0",
+    "jsdom": "^31.0.1",
+    "publint": "^0.3.25",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
+    "tsup": "^9.0.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2",
+    "vue": "^3.5.47"
+  },
+  "packageManager": "pnpm@11.25.0",
+  "publishConfig": {
+    "access": "public"
+  }
+}

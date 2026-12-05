@@ -1,0 +1,44 @@
+---
+// Starlight's header icons, with text links to the main sections in front of them.
+import Default from '@astrojs/starlight/components/SocialIcons.astro'
+
+const links = [
+  { label: 'Docs', href: '/getting-started/introduction/', match: /^\/(getting-started|concepts|frameworks)\// },
+  { label: 'API', href: '/reference/api/', match: /^\/reference\// },
+  { label: 'Playground', href: '/playground/', match: /^\/playground\// },
+]
+const path = Astro.url.pathname
+---
+
+<nav class="top-nav" aria-label="Main">
+  {
+    links.map(({ label, href, match }) => (
+      <a href={href} aria-current={match.test(path) ? 'page' : undefined}>
+        {label}
+      </a>
+    ))
+  }
+</nav>
+<Default {...Astro.props} />
+
+<style>
+  .top-nav {
+    display: none;
+    gap: 1.25rem;
+    margin-inline-end: 0.75rem;
+    font-size: var(--sl-text-sm);
+  }
+  .top-nav a {
+    color: var(--sl-color-gray-2);
+    text-decoration: none;
+  }
+  .top-nav a:hover,
+  .top-nav a[aria-current='page'] {
+    color: var(--sl-color-white);
+  }
+  @media (min-width: 50rem) {
+    .top-nav {
+      display: flex;
+    }
+  }
+</style>

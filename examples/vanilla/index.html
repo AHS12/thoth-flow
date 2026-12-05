@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Thoth Flow · Web component</title>
+  </head>
+  <body>
+    <div class="layout">
+      <div class="toolbar">
+        <strong>Thoth Flow · Web component</strong>
+        <span id="sizes"></span>
+        <button id="fit">Fit view</button>
+        <span class="spacer"></span>
+        <span id="stats" class="stats"></span>
+      </div>
+      <div class="canvas">
+        <thoth-flow id="flow" style="position: absolute; inset: 0">
+          <div class="hint">Drag nodes · Shift-drag to select · drag from a handle to connect</div>
+          <div id="badge" slot="viewport" class="badge">start here</div>
+        </thoth-flow>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

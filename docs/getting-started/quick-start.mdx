@@ -1,0 +1,143 @@
+---
+title: Quick start
+description: Put a canvas on the page in React, Vue, Svelte or plain JavaScript.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components'
+
+Every example below uses the same two things:
+
+- **nodes and edges** in XY Flow's shape;
+- **renderers** that say how a node type looks. This minimal one draws a box with a label.
+
+```ts title="renderers.ts"
+import { parseColor, type FlowNode, type NodeRenderers, type EdgeRenderers } from 'thoth-flow'
+
+const ink = parseColor('#0f172a')
+const line = parseColor('#cbd5e1')
+const white = parseColor('#ffffff')
+
+export const nodeTypes: NodeRenderers = {
+  box: {
+    measure: () => ({ width: 160, height: 48 }),
+    draw(node: FlowNode, p, state) {
+      p.rect(0, 0, 160, 48, { fill: white, stroke: state.selected ? ink : line, strokeWidth: 1, radius: 6 })
+      p.text(String(node.data.label), 80, 24, { font: { family: 'system-ui', size: 13 }, color: ink, align: 'center', background: white })
+    },
+    handle: (_node, _id, kind) => (kind === 'source' ? { x: 160, y: 24, side: 'right' } : { x: 0, y: 24, side: 'left' }),
+  },
+}
+
+export const edgeTypes: EdgeRenderers = {
+  default: { style: (_edge, state) => ({ color: state.selected ? ink : line, width: 1.5 }) },
+}
+
+export const initialNodes: FlowNode[] = [
+  { id: 'a', type: 'box', position: { x: 0, y: 0 }, data: { label: 'Hello' } },
+  { id: 'b', type: 'box', position: { x: 260, y: 80 }, data: { label: 'Thoth Flow' } },
+]
+export const initialEdges = [{ id: 'a-b', source: 'a', target: 'b' }]
+```
+
+<Tabs syncKey="framework">
+<TabItem label="React">
+
+```tsx
+import { useState } from 'react'
+import { applyNodeChanges } from 'thoth-flow'
+import { ThothFlow } from 'thoth-flow/react'
+import { edgeTypes, initialEdges, initialNodes, nodeTypes } from './renderers'
+
+export function App() {
+  const [nodes, setNodes] = useState(initialNodes)
+  return (
+    <div style={{ height: 500 }}>
+      <ThothFlow
+        nodes={nodes}
+        edges={initialEdges}
+        nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
+        onNodesChange={(changes) => setNodes((ns) => applyNodeChanges(changes, ns))}
+      />
+    </div>
+  )
+}
+```
+
+</TabItem>
+<TabItem label="Vue">
+
+```vue
+<script setup lang="ts">
+import { shallowRef } from 'vue'
+import { applyNodeChanges, type NodeChange } from 'thoth-flow'
+import { ThothFlow } from 'thoth-flow/vue'
+import { edgeTypes, initialEdges, initialNodes, nodeTypes } from './renderers'
+
+const nodes = shallowRef(initialNodes)
+const onNodesChange = (changes: NodeChange[]) => (nodes.value = applyNodeChanges(changes, nodes.value))
+</script>
+
+<template>
+  <div style="height: 500px">
+    <ThothFlow :nodes="nodes" :edges="initialEdges" :node-types="nodeTypes" :edge-types="edgeTypes" @nodes-change="onNodesChange" />
+  </div>
+</template>
+```
+
+</TabItem>
+<TabItem label="Svelte">
+
+```svelte
+<script lang="ts">
+  import { applyNodeChanges } from 'thoth-flow'
+  import { ThothFlow } from 'thoth-flow/svelte'
+  import { edgeTypes, initialEdges, initialNodes, nodeTypes } from './renderers'
+
+  let nodes = $state.raw(initialNodes)
+</script>
+
+<div style="height: 500px">
+  <ThothFlow {nodes} edges={initialEdges} {nodeTypes} {edgeTypes} onNodesChange={(changes) => (nodes = applyNodeChanges(changes, nodes))} />
+</div>
+```
+
+</TabItem>
+<TabItem label="Web component">
+
+```html
+<thoth-flow id="flow" style="display: block; height: 500px"></thoth-flow>
+
+<script type="module">
+  import { applyNodeChanges } from 'thoth-flow'
+  import 'thoth-flow/element'
+  import { edgeTypes, initialEdges, initialNodes, nodeTypes } from './renderers'
+
+  const flow = document.getElementById('flow')
+  flow.setOptions({ nodes: initialNodes, edges: initialEdges, nodeTypes, edgeTypes })
+  flow.addEventListener('nodes-change', (e) => (flow.nodes = applyNodeChanges(e.detail.changes, flow.nodes)))
+</script>
+```
+
+</TabItem>
+<TabItem label="JavaScript">
+
+```ts
+import { applyNodeChanges, mount } from 'thoth-flow'
+import { edgeTypes, initialEdges, initialNodes, nodeTypes } from './renderers'
+
+let nodes = initialNodes
+const flow = mount(document.getElementById('flow')!, {
+  nodes,
+  edges: initialEdges,
+  nodeTypes,
+  edgeTypes,
+  onNodesChange: (changes) => flow.update({ nodes: (nodes = applyNodeChanges(changes, nodes)) }),
+})
+// Later: flow.destroy()
+```
+
+</TabItem>
+</Tabs>
+
+You can now drag the nodes. Next, read [Nodes and edges](/concepts/nodes-and-edges/) for how state flows, and [Node renderers](/concepts/node-renderers/) to draw your own node types.

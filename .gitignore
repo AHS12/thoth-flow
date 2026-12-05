@@ -1,0 +1,15 @@
+node_modules/
+dist/
+*.tgz
+.astro/
+.wrangler/
+.DS_Store
+*.log
+*.local
+coverage/
+test-results/
+playwright-report/
+.svelte-kit/
+
+# Personal release notes, kept local
+RELEASING.md

@@ -1,0 +1,65 @@
+---
+/** The live diagram on the right of the home page hero (see lib/hero.ts). */
+---
+
+<div class="hero-flow" aria-label="Live diagram: your data and renderers feed the Thoth Flow engine, which serves React, Vue, Svelte, the web component and plain JavaScript. Drag the nodes."></div>
+
+<script>
+  import { mount } from 'thoth-flow'
+  import type { ThemeName } from '@examples/shared'
+  import { heroGraph, heroRenderers } from '../lib/hero'
+
+  const theme = (): ThemeName => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')
+  const accentHex = (name: ThemeName) => (name === 'dark' ? '#7b6dff' : '#5847e8')
+
+  for (const host of document.querySelectorAll<HTMLElement>('.hero-flow')) {
+    let current = theme()
+    let { nodes, edges } = heroGraph(accentHex(current))
+    const flow = mount(host, {
+      nodes,
+      edges,
+      ...heroRenderers(current),
+      fitView: true,
+      // A hero must not trap the page: the wheel scrolls, the background does not pan.
+      zoomOnScroll: false,
+      zoomOnDoubleClick: false,
+      panOnDrag: false,
+      nodesConnectable: false,
+      selectionMode: 'internal',
+      onNodesChange: (changes) => {
+        let moved = false
+        const next = nodes.map((n) => {
+          const change = changes.find((c) => c.id === n.id && c.type === 'position')
+          if (!change || change.type !== 'position') return n
+          moved = true
+          return { ...n, position: change.position }
+        })
+        if (moved) flow.update({ nodes: (nodes = next) })
+      },
+      onError: () => host.classList.add('hero-flow--off'),
+    })
+    const refit = () => flow.fitView({ padding: 0.08 })
+    new ResizeObserver(() => requestAnimationFrame(refit)).observe(host)
+    new MutationObserver(() => {
+      const next = theme()
+      if (next === current) return
+      current = next
+      ;({ nodes, edges } = heroGraph(accentHex(current)))
+      flow.update({ nodes, edges, ...heroRenderers(current) })
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  }
+</script>
+
+<style>
+  .hero-flow {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    min-height: 260px;
+    /* A soft accent glow behind the diagram. */
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--sl-color-accent) 22%, transparent), transparent);
+  }
+  .hero-flow--off {
+    display: none;
+  }
+</style>

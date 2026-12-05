@@ -1,0 +1,67 @@
+name: Release
+
+# Two jobs in one:
+# 1. When changesets land on main, Changesets opens (or updates) a "Version packages" pull request
+#    that bumps package.json and writes CHANGELOG.md.
+# 2. When main has no pending changesets and package.json holds a version that is not on npm yet
+#    (that is, right after the version pull request is merged), it publishes that version with
+#    `npm publish`, tags it and creates a GitHub release.
+#
+# Publishing uses npm trusted publishing (OIDC): configure it on npmjs.com for this repository and
+# this workflow file (release.yml). No npm token is stored anywhere. Provenance is added automatically.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@latest
+      - run: pnpm install --frozen-lockfile
+
+      - name: Open or update the version pull request
+        id: changesets
+        uses: changesets/action@v1
+        with:
+          version: pnpm changeset version
+          title: "chore: version packages"
+          commit: "chore: version packages"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish to npm when this version is not there yet
+        if: steps.changesets.outputs.hasChangesets == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "thoth-flow@$VERSION" version >/dev/null 2>&1; then
+            echo "thoth-flow@$VERSION is already on npm; nothing to publish."
+            exit 0
+          fi
+          TAG=latest
+          case "$VERSION" in *-*) TAG=next ;; esac
+          # prepublishOnly runs the full check (type-check, lint, tests, build, package checks).
+          npm publish --provenance --access public --tag "$TAG"
+          git tag "v$VERSION"
+          git push origin "v$VERSION"
+          gh release create "v$VERSION" --title "v$VERSION" --notes "See [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) for what changed." $([ "$TAG" = next ] && echo --prerelease)

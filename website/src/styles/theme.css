@@ -1,0 +1,79 @@
+/* Thoth Flow docs theme: Starlight defaults with one violet accent. */
+:root {
+  --sl-color-accent-low: #1d1748;
+  --sl-color-accent: #7b6dff;
+  --sl-color-accent-high: #d4cfff;
+}
+:root[data-theme='light'] {
+  --sl-color-accent-low: #e9e6ff;
+  --sl-color-accent: #5847e8;
+  --sl-color-accent-high: #2a1f8a;
+}
+
+/* Live canvases embedded in pages (components/LiveDemo.astro). */
+.tf-demo {
+  display: flex;
+  flex-direction: column;
+  margin: 1.5rem 0;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.75rem;
+  overflow: hidden;
+  background: var(--sl-color-gray-6);
+}
+.tf-demo__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--sl-color-gray-5);
+  font-size: var(--sl-text-sm);
+}
+.tf-demo__tabs,
+.tf-demo__sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.tf-demo__sizes:empty { display: none; }
+.tf-demo__bar button {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sl-color-gray-2);
+  font: inherit;
+  cursor: pointer;
+}
+.tf-demo__bar button:hover { color: var(--sl-color-white); background: var(--sl-color-gray-5); }
+.tf-demo__bar button[aria-selected='true'],
+.tf-demo__bar button[aria-pressed='true'] {
+  background: var(--sl-color-accent-low);
+  border-color: var(--sl-color-accent);
+  color: var(--sl-color-white);
+}
+.tf-demo__sizes button { font-variant-numeric: tabular-nums; }
+.tf-demo__stats {
+  margin-inline-start: auto;
+  color: var(--sl-color-gray-3);
+  font-size: var(--sl-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.tf-demo__canvas { position: relative; height: 520px; }
+.tf-demo--tall .tf-demo__canvas { height: 68vh; min-height: 420px; }
+.tf-demo__caption {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid var(--sl-color-gray-5);
+  color: var(--sl-color-gray-3);
+  font-size: var(--sl-text-xs);
+}
+.tf-demo__fallback { margin: 0; padding: 1rem; color: var(--sl-color-red-high, #f87171); }
+
+/* Home page hero title highlight. */
+.hero .accent {
+  background: linear-gradient(90deg, var(--sl-color-accent), var(--sl-color-accent-high));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}

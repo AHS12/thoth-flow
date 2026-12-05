@@ -1,0 +1,13 @@
+---
+title: Playground
+description: Four kinds of diagram, from a handful of nodes to 10,000.
+tableOfContents: false
+---
+
+import LiveDemo from '@components/LiveDemo.astro'
+
+Pick a diagram type and a size, then pan (drag the background), zoom (wheel), drag nodes or Shift-drag to select. The numbers show how many nodes are on screen and how long the last frame took. Each type is a different node renderer over the same engine; switch the site theme and the canvas follows.
+
+<LiveDemo scene="workflow" sizes tall />
+
+Frame times depend on your GPU. Devices without hardware WebGL2 see a message instead of the canvas; see [GPU fallback](/concepts/gpu-fallback/).

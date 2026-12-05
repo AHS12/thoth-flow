@@ -1,0 +1,214 @@
+/**
+ * thoth-flow/vue: `<ThothFlow>`, `<ViewportPortal>` and `useThothFlow()` for Vue 3.
+ *
+ * Data goes in as props, events come out as Vue events with XY Flow's names in
+ * kebab case (`@nodes-change`, `@node-click`, `@connect`, ...). Replace the
+ * `nodes` / `edges` arrays to update them; pushing into an array in place is
+ * not seen. `shallowRef` is the cheapest way to hold large arrays.
+ */
+import {
+  Teleport,
+  defineComponent,
+  h,
+  inject,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  shallowRef,
+  toRaw,
+  watch,
+  type InjectionKey,
+  type PropType,
+  type ShallowRef,
+} from "vue";
+import {
+  mount,
+  type BackgroundOptions,
+  type Connection,
+  type EdgeChange,
+  type EdgeControlDrag,
+  type EdgeRenderers,
+  type FlowEdge,
+  type FlowHandle,
+  type FlowInstance,
+  type FlowNode,
+  type FlowOptions,
+  type FrameStats,
+  type NodeChange,
+  type NodeHoverInfo,
+  type NodeRenderers,
+  type SelectionParams,
+  type Viewport,
+} from "thoth-flow";
+
+const HandleKey: InjectionKey<ShallowRef<FlowHandle | null>> = Symbol("thoth-flow");
+
+/** Boolean props must default to `undefined`, or Vue turns "absent" into `false`. */
+const flag = { type: Boolean, default: undefined } as const;
+
+export const ThothFlow = defineComponent({
+  name: "ThothFlow",
+  props: {
+    nodes: { type: Array as PropType<readonly FlowNode[]>, required: true },
+    edges: { type: Array as PropType<readonly FlowEdge[]>, required: true },
+    nodeTypes: { type: Object as PropType<NodeRenderers>, required: true },
+    edgeTypes: { type: Object as PropType<EdgeRenderers>, required: true },
+    defaultViewport: { type: Object as PropType<Viewport>, default: undefined },
+    fitView: flag,
+    minZoom: { type: Number, default: undefined },
+    maxZoom: { type: Number, default: undefined },
+    panOnDrag: flag,
+    selectionOnDrag: flag,
+    nodesDraggable: flag,
+    nodesConnectable: flag,
+    elementsSelectable: flag,
+    zoomOnDoubleClick: flag,
+    zoomOnScroll: flag,
+    snapToGrid: flag,
+    snapGrid: { type: Array as unknown as PropType<readonly [number, number]>, default: undefined },
+    connectionRadius: { type: Number, default: undefined },
+    selectionMode: { type: String as PropType<"props" | "internal">, default: undefined },
+    background: { type: Object as PropType<BackgroundOptions | null>, default: undefined },
+  },
+  emits: {
+    nodesChange: (_changes: NodeChange[]) => true,
+    edgesChange: (_changes: EdgeChange[]) => true,
+    selectionChange: (_selection: SelectionParams) => true,
+    connect: (_connection: Connection) => true,
+    nodeClick: (_event: MouseEvent, _node: FlowNode) => true,
+    nodeDoubleClick: (_event: MouseEvent, _node: FlowNode) => true,
+    nodeDragStart: (_event: MouseEvent, _node: FlowNode, _nodes: FlowNode[]) => true,
+    nodeDrag: (_event: MouseEvent, _node: FlowNode, _nodes: FlowNode[]) => true,
+    nodeDragStop: (_event: MouseEvent, _node: FlowNode, _nodes: FlowNode[]) => true,
+    nodeMouseEnter: (_event: MouseEvent, _node: FlowNode, _info: NodeHoverInfo) => true,
+    nodeMouseMove: (_event: MouseEvent, _node: FlowNode, _info: NodeHoverInfo) => true,
+    nodeMouseLeave: (_event: MouseEvent, _node: FlowNode) => true,
+    nodeContextMenu: (_event: MouseEvent, _node: FlowNode) => true,
+    edgeClick: (_event: MouseEvent, _edge: FlowEdge) => true,
+    edgeMouseEnter: (_event: MouseEvent, _edge: FlowEdge) => true,
+    edgeMouseLeave: (_event: MouseEvent, _edge: FlowEdge) => true,
+    edgeContextMenu: (_event: MouseEvent, _edge: FlowEdge) => true,
+    edgeControlDrag: (_drag: EdgeControlDrag) => true,
+    paneClick: (_event: MouseEvent) => true,
+    paneContextMenu: (_event: MouseEvent) => true,
+    paneMouseMove: (_event: MouseEvent) => true,
+    viewportChange: (_viewport: Viewport) => true,
+    frame: (_stats: FrameStats) => true,
+    init: (_instance: FlowInstance) => true,
+    error: (_error: Error) => true,
+  },
+  setup(props, { emit, slots, expose }) {
+    const container = shallowRef<HTMLDivElement | null>(null);
+    const handle = shallowRef<FlowHandle | null>(null);
+    provide(HandleKey, handle);
+
+    // Vue proxies would slow the engine down on every read; it only needs the plain data.
+    const plain = (): FlowOptions => {
+      const out: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(props)) {
+        if (value !== undefined) out[key] = toRaw(value);
+      }
+      return out as unknown as FlowOptions;
+    };
+
+    onMounted(() => {
+      if (!container.value) return;
+      handle.value = mount(container.value, {
+        ...plain(),
+        onNodesChange: (changes) => emit("nodesChange", changes),
+        onEdgesChange: (changes) => emit("edgesChange", changes),
+        onSelectionChange: (selection) => emit("selectionChange", selection),
+        onConnect: (connection) => emit("connect", connection),
+        onNodeClick: (event, node) => emit("nodeClick", event, node),
+        onNodeDoubleClick: (event, node) => emit("nodeDoubleClick", event, node),
+        onNodeDragStart: (event, node, nodes) => emit("nodeDragStart", event, node, nodes),
+        onNodeDrag: (event, node, nodes) => emit("nodeDrag", event, node, nodes),
+        onNodeDragStop: (event, node, nodes) => emit("nodeDragStop", event, node, nodes),
+        onNodeMouseEnter: (event, node, info) => emit("nodeMouseEnter", event, node, info),
+        onNodeMouseMove: (event, node, info) => emit("nodeMouseMove", event, node, info),
+        onNodeMouseLeave: (event, node) => emit("nodeMouseLeave", event, node),
+        onNodeContextMenu: (event, node) => emit("nodeContextMenu", event, node),
+        onEdgeClick: (event, edge) => emit("edgeClick", event, edge),
+        onEdgeMouseEnter: (event, edge) => emit("edgeMouseEnter", event, edge),
+        onEdgeMouseLeave: (event, edge) => emit("edgeMouseLeave", event, edge),
+        onEdgeContextMenu: (event, edge) => emit("edgeContextMenu", event, edge),
+        onEdgeControlDrag: (drag) => emit("edgeControlDrag", drag),
+        onPaneClick: (event) => emit("paneClick", event),
+        onPaneContextMenu: (event) => emit("paneContextMenu", event),
+        onPaneMouseMove: (event) => emit("paneMouseMove", event),
+        onViewportChange: (viewport) => emit("viewportChange", viewport),
+        onFrame: (stats) => emit("frame", stats),
+        onError: (error) => emit("error", error),
+        onInit: (instance) => emit("init", instance),
+      });
+    });
+
+    watch(
+      () => ({ ...props }),
+      () => handle.value?.update(plain()),
+    );
+
+    onBeforeUnmount(() => {
+      handle.value?.destroy();
+      handle.value = null;
+    });
+
+    const call = <T>(fn: (h: FlowHandle) => T, fallback: T): T => (handle.value ? fn(handle.value) : fallback);
+    const instance: FlowInstance = {
+      getNodes: () => call((x) => x.getNodes(), []),
+      getNode: (id) => call((x) => x.getNode(id), undefined),
+      getEdges: () => call((x) => x.getEdges(), []),
+      getEdge: (id) => call((x) => x.getEdge(id), undefined),
+      getViewport: () => call((x) => x.getViewport(), { x: 0, y: 0, zoom: 1 }),
+      getZoom: () => call((x) => x.getZoom(), 1),
+      setViewport: (viewport, opts) => call((x) => x.setViewport(viewport, opts), undefined),
+      fitView: (opts) => call((x) => x.fitView(opts), undefined),
+      zoomIn: (opts) => call((x) => x.zoomIn(opts), undefined),
+      zoomOut: (opts) => call((x) => x.zoomOut(opts), undefined),
+      zoomTo: (zoom, opts) => call((x) => x.zoomTo(zoom, opts), undefined),
+      screenToFlowPosition: (point) => call((x) => x.screenToFlowPosition(point), point),
+      flowToScreenPosition: (point) => call((x) => x.flowToScreenPosition(point), point),
+      setSelection: (selection) => call((x) => x.setSelection(selection), undefined),
+      getSelection: () => call((x) => x.getSelection(), { nodes: [], edges: [] }),
+      setNodePositionOverrides: (positions) => call((x) => x.setNodePositionOverrides(positions), undefined),
+      toPng: (opts) => {
+        if (!handle.value) throw new Error("thoth-flow: the canvas is not mounted");
+        return handle.value.toPng(opts);
+      },
+      toSvg: (opts) => {
+        if (!handle.value) throw new Error("thoth-flow: the canvas is not mounted");
+        return handle.value.toSvg(opts);
+      },
+      redraw: () => call((x) => x.redraw(), undefined),
+      getStats: () =>
+        call((x) => x.getStats(), { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0 }),
+    };
+    expose(instance);
+
+    return () =>
+      h("div", { ref: container, style: { position: "relative", width: "100%", height: "100%" } }, [
+        handle.value && slots.default ? h(Teleport, { to: handle.value.overlay }, slots.default()) : null,
+      ]);
+  },
+});
+
+/**
+ * Renders its slot in flow coordinates: it pans and zooms with the diagram,
+ * like XY Flow's `<ViewportPortal>`. Must be used inside `<ThothFlow>`.
+ */
+export const ViewportPortal = defineComponent({
+  name: "ViewportPortal",
+  setup(_props, { slots }) {
+    const handle = inject(HandleKey, null);
+    return () => (handle?.value && slots.default ? h(Teleport, { to: handle.value.viewportLayer }, slots.default()) : null);
+  },
+});
+
+/** The canvas's imperative API, for components rendered inside `<ThothFlow>`. Null until it mounts. */
+export function useThothFlow(): ShallowRef<FlowInstance | null> {
+  const handle = inject(HandleKey, null);
+  if (!handle) throw new Error("thoth-flow: useThothFlow() must be used inside <ThothFlow>");
+  return handle;
+}
+
+export type { FlowInstance, FlowOptions } from "thoth-flow";

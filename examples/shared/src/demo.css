@@ -1,0 +1,15 @@
+/* Shared page chrome for the examples. The canvas itself needs only a sized parent. */
+* { box-sizing: border-box; }
+html, body, #app, #root { margin: 0; height: 100%; }
+body { font: 14px/1.4 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: #0f172a; background: #f8fafc; }
+.layout { display: flex; flex-direction: column; height: 100%; }
+.toolbar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #e2e8f0; background: #fff; }
+.toolbar strong { margin-right: 8px; }
+.toolbar button { font: inherit; padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; cursor: pointer; }
+.toolbar button[aria-pressed="true"] { background: #0f172a; color: #fff; border-color: #0f172a; }
+.toolbar .spacer { flex: 1; }
+.toolbar .stats { color: #64748b; font-variant-numeric: tabular-nums; }
+.canvas { position: relative; flex: 1; min-height: 0; }
+.fallback { padding: 24px; color: #b91c1c; }
+.badge { position: absolute; padding: 2px 6px; border-radius: 4px; background: #0f172a; color: #fff; font-size: 11px; white-space: nowrap; }
+.hint { position: absolute; right: 12px; bottom: 12px; padding: 6px 10px; border-radius: 6px; background: rgba(15, 23, 42, 0.8); color: #fff; font-size: 12px; }

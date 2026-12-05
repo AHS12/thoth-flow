@@ -1,0 +1,14 @@
+{
+  // The docs are a fully static site: Cloudflare only serves the built files.
+  // The docs workflow runs `wrangler deploy` on every push to main.
+  // Public address: attach a Custom Domain (planned: thoth-flow.ahs12.xyz) to
+  // this Worker in the Cloudflare dashboard (Worker → Settings → Domains &
+  // Routes). It is not listed here, so the deploy token needs no zone permissions.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "thoth-flow-docs",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  }
+}

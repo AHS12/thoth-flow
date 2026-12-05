@@ -1,0 +1,49 @@
+---
+/** A row of headline numbers on the home page. */
+interface Props {
+  items: { value: string; label: string }[]
+}
+const { items } = Astro.props
+---
+
+<dl class="stats not-content">
+  {
+    items.map(({ value, label }) => (
+      <div>
+        <dt>{label}</dt>
+        <dd>{value}</dd>
+      </div>
+    ))
+  }
+</dl>
+
+<style>
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: 1px;
+    margin: 2.5rem 0;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.75rem;
+    overflow: hidden;
+    background: var(--sl-color-gray-5);
+  }
+  .stats div {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 0.25rem;
+    padding: 1.25rem;
+    background: var(--sl-color-black);
+  }
+  dd {
+    margin: 0;
+    font-size: var(--sl-text-3xl);
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--sl-color-white);
+  }
+  dt {
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+</style>

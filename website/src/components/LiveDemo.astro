@@ -1,0 +1,126 @@
+---
+/**
+ * A running Thoth Flow canvas inside a docs page. It uses the framework-free
+ * `mount()` entry, so pages ship no framework runtime. The canvas follows the
+ * site's light/dark theme, and a tab bar switches between demo scenes.
+ */
+interface Props {
+  /** Scene shown first: workflow, schema, org or mindmap. */
+  scene?: string
+  /** Also offer the scene's larger sizes, with frame stats (the playground). */
+  sizes?: boolean
+  tall?: boolean
+}
+const { scene = 'workflow', sizes = false, tall = false } = Astro.props
+---
+
+<figure class:list={['tf-demo', 'not-content', { 'tf-demo--tall': tall }]} data-scene={scene} data-sizes={sizes ? '' : undefined}>
+  <div class="tf-demo__bar">
+    <div class="tf-demo__tabs" role="tablist" aria-label="Diagram type"></div>
+    <div class="tf-demo__sizes" role="group" aria-label="Node count"></div>
+    <span class="tf-demo__stats"></span>
+  </div>
+  <div class="tf-demo__canvas"></div>
+  <figcaption class="tf-demo__caption"></figcaption>
+</figure>
+
+<script>
+  import { addEdge, applyEdgeChanges, applyNodeChanges, mount, type FlowEdge, type FlowNode } from 'thoth-flow'
+  import { PALETTES, SCENES, sceneById, type ThemeName } from '@examples/shared'
+
+  const currentTheme = (): ThemeName => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')
+
+  function button(label: string, onClick: () => void): HTMLButtonElement {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.textContent = label
+    b.onclick = onClick
+    return b
+  }
+
+  for (const host of document.querySelectorAll<HTMLElement>('.tf-demo')) {
+    const tabs = host.querySelector<HTMLElement>('.tf-demo__tabs')!
+    const sizeGroup = host.querySelector<HTMLElement>('.tf-demo__sizes')!
+    const stats = host.querySelector<HTMLElement>('.tf-demo__stats')!
+    const canvas = host.querySelector<HTMLElement>('.tf-demo__canvas')!
+    const caption = host.querySelector<HTMLElement>('.tf-demo__caption')!
+    const withSizes = host.dataset.sizes !== undefined
+
+    let scene = sceneById(host.dataset.scene ?? 'workflow')
+    let count = scene.sizes[0] ?? 20
+    let theme = currentTheme()
+    let nodes: FlowNode[] = []
+    let edges: FlowEdge[] = []
+
+    const look = () => {
+      const palette = PALETTES[theme]
+      canvas.style.background = palette.canvas
+      return { ...scene.renderers(theme), background: { gap: 20, size: 1.5, color: palette.dots } }
+    }
+
+    const flow = mount(canvas, {
+      nodes,
+      edges,
+      ...look(),
+      minZoom: 0.002,
+      onNodesChange: (changes) => flow.update({ nodes: (nodes = applyNodeChanges(changes, nodes)) }),
+      onEdgesChange: (changes) => flow.update({ edges: (edges = applyEdgeChanges(changes, edges)) }),
+      onConnect: (connection) => flow.update({ edges: (edges = addEdge(connection, edges)) }),
+      onFrame: (s) => {
+        if (!withSizes) return
+        stats.textContent = `${s.visibleNodes.toLocaleString()} / ${s.totalNodes.toLocaleString()} on screen · ${s.frameMs.toFixed(1)} ms`
+      },
+      onError: (error) => {
+        canvas.replaceChildren(
+          Object.assign(document.createElement('p'), {
+            className: 'tf-demo__fallback',
+            textContent: `The GPU canvas could not start here: ${error.message}`,
+          }),
+        )
+      },
+    })
+
+    const load = () => {
+      ;({ nodes, edges } = scene.build(count))
+      flow.update({ nodes, edges, ...look() })
+      caption.textContent = scene.blurb
+      for (const b of tabs.children) b.setAttribute('aria-selected', String((b as HTMLElement).dataset.id === scene.id))
+      sizeGroup.replaceChildren(
+        ...(withSizes
+          ? scene.sizes.map((n) => {
+              const b = button(n.toLocaleString(), () => {
+                count = n
+                load()
+              })
+              b.setAttribute('aria-pressed', String(n === count))
+              return b
+            })
+          : []),
+      )
+      requestAnimationFrame(() => flow.fitView({ padding: 0.12 }))
+    }
+
+    for (const s of SCENES) {
+      const b = button(s.label, () => {
+        if (s === scene) return
+        // Keep the playground's size step (small / 1k / 5k / 10k) when switching scenes.
+        const step = Math.max(0, scene.sizes.indexOf(count))
+        scene = s
+        count = s.sizes[step] ?? s.sizes[0] ?? 20
+        load()
+      })
+      b.dataset.id = s.id
+      b.setAttribute('role', 'tab')
+      tabs.append(b)
+    }
+    load()
+
+    // Follow Starlight's theme switch.
+    new MutationObserver(() => {
+      const next = currentTheme()
+      if (next === theme) return
+      theme = next
+      flow.update(look())
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  }
+</script>

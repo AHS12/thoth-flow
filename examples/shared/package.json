@@ -1,0 +1,12 @@
+{
+  "name": "@examples/shared",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./demo.css": "./src/demo.css"
+  },
+  "dependencies": {
+    "thoth-flow": "workspace:*"
+  }
+}

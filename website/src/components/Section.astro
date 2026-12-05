@@ -1,0 +1,47 @@
+---
+/** A titled block on the home page: eyebrow, heading and a short lead. */
+interface Props {
+  eyebrow?: string
+  title: string
+  lead?: string
+}
+const { eyebrow, title, lead } = Astro.props
+---
+
+<section class="home-section">
+  <header class="not-content">
+    {eyebrow && <p class="eyebrow">{eyebrow}</p>}
+    <h2>{title}</h2>
+    {lead && <p class="lead">{lead}</p>}
+  </header>
+  <slot />
+</section>
+
+<style>
+  .home-section {
+    margin-top: 4.5rem;
+  }
+  header {
+    max-width: 44rem;
+    margin-bottom: 1.5rem;
+  }
+  .eyebrow {
+    margin: 0 0 0.5rem;
+    font-size: var(--sl-text-sm);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--sl-color-text-accent);
+  }
+  h2 {
+    margin: 0;
+    font-size: var(--sl-text-3xl);
+    line-height: 1.2;
+    color: var(--sl-color-white);
+  }
+  .lead {
+    margin: 0.75rem 0 0;
+    font-size: var(--sl-text-lg);
+    color: var(--sl-color-gray-2);
+  }
+</style>

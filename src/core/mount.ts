@@ -1,0 +1,330 @@
+/**
+ * `mount()` is the framework-free entry point. It builds the canvas, the
+ * flow-space layer and the screen-space overlay inside a container element and
+ * returns a handle. Every framework wrapper in this package is a thin layer
+ * over it: it forwards props to `update()` and puts its children into
+ * `overlay` / `viewportLayer`.
+ */
+import { Engine, type EngineCallbacks } from "./engine";
+import type {
+  Connection,
+  EdgeChange,
+  EdgeControlDrag,
+  EdgeRenderers,
+  FlowEdge,
+  FlowInstance,
+  FlowNode,
+  FrameStats,
+  NodeChange,
+  NodeHoverInfo,
+  NodeRenderers,
+  SelectionParams,
+  Viewport,
+} from "./types";
+
+export interface BackgroundOptions {
+  /** Distance between dots in flow units. Default 20. */
+  gap?: number;
+  /** Dot diameter in flow units. Default 1. */
+  size?: number;
+  /** Any CSS colour. */
+  color: string;
+}
+
+/** Event callbacks. Names and arguments follow `<ReactFlow>`. */
+export interface FlowCallbacks {
+  onNodesChange?: ((changes: NodeChange[]) => void) | undefined;
+  onEdgesChange?: ((changes: EdgeChange[]) => void) | undefined;
+  onSelectionChange?: ((selection: SelectionParams) => void) | undefined;
+  onConnect?: ((connection: Connection) => void) | undefined;
+  onNodeClick?: ((event: MouseEvent, node: FlowNode) => void) | undefined;
+  onNodeDoubleClick?: ((event: MouseEvent, node: FlowNode) => void) | undefined;
+  onNodeDragStart?: ((event: MouseEvent, node: FlowNode, nodes: FlowNode[]) => void) | undefined;
+  onNodeDrag?: ((event: MouseEvent, node: FlowNode, nodes: FlowNode[]) => void) | undefined;
+  onNodeDragStop?: ((event: MouseEvent, node: FlowNode, nodes: FlowNode[]) => void) | undefined;
+  onNodeMouseEnter?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
+  onNodeMouseMove?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
+  onNodeMouseLeave?: ((event: MouseEvent, node: FlowNode) => void) | undefined;
+  onNodeContextMenu?: ((event: MouseEvent, node: FlowNode) => void) | undefined;
+  onEdgeClick?: ((event: MouseEvent, edge: FlowEdge) => void) | undefined;
+  onEdgeMouseEnter?: ((event: MouseEvent, edge: FlowEdge) => void) | undefined;
+  onEdgeMouseLeave?: ((event: MouseEvent, edge: FlowEdge) => void) | undefined;
+  onEdgeContextMenu?: ((event: MouseEvent, edge: FlowEdge) => void) | undefined;
+  /** Drag of a control point declared by an edge renderer's `controls`. */
+  onEdgeControlDrag?: ((drag: EdgeControlDrag) => void) | undefined;
+  onPaneClick?: ((event: MouseEvent) => void) | undefined;
+  onPaneContextMenu?: ((event: MouseEvent) => void) | undefined;
+  onPaneMouseMove?: ((event: MouseEvent) => void) | undefined;
+  onViewportChange?: ((viewport: Viewport) => void) | undefined;
+  /** Called after every rendered frame. */
+  onFrame?: ((stats: FrameStats) => void) | undefined;
+  /** Called once, when the canvas is ready. */
+  onInit?: ((instance: FlowInstance) => void) | undefined;
+  /**
+   * The canvas cannot draw: WebGL2 could not start, or its context was lost
+   * and did not come back. Use it to show a fallback.
+   */
+  onError?: ((error: Error) => void) | undefined;
+}
+
+/** Everything `mount()` and the framework components accept. */
+export interface FlowOptions extends FlowCallbacks {
+  nodes: readonly FlowNode[];
+  edges: readonly FlowEdge[];
+  nodeTypes: NodeRenderers;
+  /** `default` is used for edges without a matching type. */
+  edgeTypes: EdgeRenderers;
+  /** Read once, at mount. */
+  defaultViewport?: Viewport | undefined;
+  /** Fit all nodes at mount when no `defaultViewport` is given. Default true. Read once. */
+  fitView?: boolean | undefined;
+  minZoom?: number | undefined;
+  maxZoom?: number | undefined;
+  panOnDrag?: boolean | undefined;
+  selectionOnDrag?: boolean | undefined;
+  nodesDraggable?: boolean | undefined;
+  nodesConnectable?: boolean | undefined;
+  elementsSelectable?: boolean | undefined;
+  zoomOnDoubleClick?: boolean | undefined;
+  /** Wheel zooms the canvas (default). When false the page scrolls instead; pinch still zooms. */
+  zoomOnScroll?: boolean | undefined;
+  snapToGrid?: boolean | undefined;
+  snapGrid?: readonly [number, number] | undefined;
+  connectionRadius?: number | undefined;
+  /**
+   * "props" (default) mirrors XY Flow: `node.selected` is the source of truth
+   * and `select` changes are emitted. "internal" keeps the selection inside
+   * the canvas and reports it only via `onSelectionChange`, so selecting
+   * never touches your node array.
+   */
+  selectionMode?: "props" | "internal" | undefined;
+  /** Dot grid drawn behind the canvas; `null` or omitted draws none. */
+  background?: BackgroundOptions | null | undefined;
+}
+
+export interface FlowHandle extends FlowInstance {
+  /** The element `mount()` created inside the container. */
+  readonly element: HTMLDivElement;
+  /** Screen-space layer above the canvas, for toolbars, panels and the like. */
+  readonly overlay: HTMLDivElement;
+  /** Flow-space layer: its content pans and zooms with the diagram. */
+  readonly viewportLayer: HTMLDivElement;
+  /** False when WebGL2 could not start; `onError` has been called. */
+  readonly ready: boolean;
+  /** Merges new options in. Pass only what changed. */
+  update(options: Partial<FlowOptions>): void;
+  /** Stops drawing, frees GPU memory and removes the created elements. */
+  destroy(): void;
+}
+
+const CONTEXT_RESTORE_GRACE_MS = 4000;
+const NO_STATS: FrameStats = { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0 };
+const ORIGIN: Viewport = { x: 0, y: 0, zoom: 1 };
+
+const ENGINE_OPTION_KEYS = [
+  "minZoom",
+  "maxZoom",
+  "panOnDrag",
+  "selectionOnDrag",
+  "nodesDraggable",
+  "nodesConnectable",
+  "elementsSelectable",
+  "zoomOnDoubleClick",
+  "zoomOnScroll",
+  "snapToGrid",
+  "snapGrid",
+  "connectionRadius",
+  "selectionMode",
+] as const satisfies readonly (keyof FlowOptions)[];
+
+function toError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+/**
+ * Creates a Thoth Flow canvas inside `container`. The container should have a
+ * size; the canvas fills it and follows its size changes.
+ */
+export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle {
+  let current: FlowOptions = { ...initial };
+  const p = () => current;
+
+  const element = document.createElement("div");
+  element.className = "thoth-flow";
+  element.style.cssText = "position:relative;width:100%;height:100%;overflow:hidden;";
+
+  const canvas = document.createElement("canvas");
+  canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;";
+
+  // Flow-space layer: its transform follows the viewport every frame.
+  const viewportLayer = document.createElement("div");
+  viewportLayer.className = "thoth-flow__viewport";
+  viewportLayer.style.cssText = "position:absolute;top:0;left:0;width:0;height:0;transform-origin:0 0;pointer-events:none;";
+
+  const overlay = document.createElement("div");
+  overlay.className = "thoth-flow__overlay";
+  overlay.style.cssText = "position:absolute;inset:0;pointer-events:none;";
+
+  element.append(canvas, viewportLayer, overlay);
+  container.append(element);
+
+  let engine: Engine | null = null;
+  let lostTimer: ReturnType<typeof setTimeout> | null = null;
+  let destroyed = false;
+
+  const paintBackground = (viewport: Viewport) => {
+    const bg = p().background;
+    if (!bg) {
+      element.style.backgroundImage = "none";
+      return;
+    }
+    // XY Flow's dot background, done with one CSS gradient instead of DOM or GPU work.
+    const gap = (bg.gap ?? 20) * viewport.zoom;
+    if (gap < 6) {
+      element.style.backgroundImage = "none";
+      return;
+    }
+    const radius = Math.max(0.4, ((bg.size ?? 1) * viewport.zoom) / 2);
+    element.style.backgroundImage = `radial-gradient(circle, ${bg.color} ${radius - 0.25}px, transparent ${radius + 0.25}px)`;
+    element.style.backgroundSize = `${gap}px ${gap}px`;
+    element.style.backgroundPosition = `${viewport.x - gap / 2}px ${viewport.y - gap / 2}px`;
+  };
+
+  const engineOptions = (o: FlowOptions) => ({
+    minZoom: o.minZoom ?? 0.01,
+    maxZoom: o.maxZoom ?? 2,
+    panOnDrag: o.panOnDrag ?? true,
+    selectionOnDrag: o.selectionOnDrag ?? false,
+    nodesDraggable: o.nodesDraggable ?? true,
+    nodesConnectable: o.nodesConnectable ?? true,
+    elementsSelectable: o.elementsSelectable ?? true,
+    zoomOnDoubleClick: o.zoomOnDoubleClick ?? true,
+    zoomOnScroll: o.zoomOnScroll ?? true,
+    connectionRadius: o.connectionRadius ?? 20,
+    selectionMode: o.selectionMode ?? "props",
+    snapGrid: o.snapToGrid ? (o.snapGrid ?? ([15, 15] as const)) : null,
+  });
+
+  const callbacks: EngineCallbacks = {
+    onNodesChange: (changes) => p().onNodesChange?.(changes),
+    onEdgesChange: (changes) => p().onEdgesChange?.(changes),
+    onSelectionChange: (selection) => p().onSelectionChange?.(selection),
+    onConnect: (connection) => p().onConnect?.(connection),
+    onNodeClick: (event, node) => p().onNodeClick?.(event, node),
+    onNodeDoubleClick: (event, node) => p().onNodeDoubleClick?.(event, node),
+    onNodeDragStart: (event, node, all) => p().onNodeDragStart?.(event, node, all),
+    onNodeDrag: (event, node, all) => p().onNodeDrag?.(event, node, all),
+    onNodeDragStop: (event, node, all) => p().onNodeDragStop?.(event, node, all),
+    onNodeMouseEnter: (event, node, info) => p().onNodeMouseEnter?.(event, node, info),
+    onNodeMouseMove: (event, node, info) => p().onNodeMouseMove?.(event, node, info),
+    onNodeMouseLeave: (event, node) => p().onNodeMouseLeave?.(event, node),
+    onNodeContextMenu: (event, node) => p().onNodeContextMenu?.(event, node),
+    onEdgeClick: (event, edge) => p().onEdgeClick?.(event, edge),
+    onEdgeMouseEnter: (event, edge) => p().onEdgeMouseEnter?.(event, edge),
+    onEdgeMouseLeave: (event, edge) => p().onEdgeMouseLeave?.(event, edge),
+    onEdgeContextMenu: (event, edge) => p().onEdgeContextMenu?.(event, edge),
+    onEdgeControlDrag: (drag) => p().onEdgeControlDrag?.(drag),
+    onPaneClick: (event) => p().onPaneClick?.(event),
+    onPaneContextMenu: (event) => p().onPaneContextMenu?.(event),
+    onPaneMouseMove: (event) => p().onPaneMouseMove?.(event),
+    onViewportChange: (viewport) => p().onViewportChange?.(viewport),
+    // A lost context normally returns within moments; if it does not, report it.
+    onContextLost: () => {
+      if (lostTimer) clearTimeout(lostTimer);
+      lostTimer = setTimeout(() => p().onError?.(new Error("thoth-flow: the WebGL context was lost and not restored")), CONTEXT_RESTORE_GRACE_MS);
+    },
+    onContextRestored: () => {
+      if (lostTimer) clearTimeout(lostTimer);
+      lostTimer = null;
+    },
+    onFrame: (viewport, stats) => {
+      paintBackground(viewport);
+      // Keep flow-space DOM locked to the canvas, on the same pixel grid.
+      const dpr = window.devicePixelRatio || 1;
+      viewportLayer.style.transform = `translate(${Math.round(viewport.x * dpr) / dpr}px, ${Math.round(viewport.y * dpr) / dpr}px) scale(${viewport.zoom})`;
+      p().onFrame?.(stats);
+    },
+  };
+
+  const requireEngine = (): Engine => {
+    if (!engine) throw new Error("thoth-flow: the canvas is not running");
+    return engine;
+  };
+
+  const handle: FlowHandle = {
+    element,
+    overlay,
+    viewportLayer,
+    get ready() {
+      return engine !== null;
+    },
+    getNodes: () => engine?.getNodes() ?? [],
+    getNode: (id) => engine?.getNode(id),
+    getEdges: () => engine?.getEdges() ?? [],
+    getEdge: (id) => engine?.getEdge(id),
+    getViewport: () => engine?.getViewport() ?? ORIGIN,
+    getZoom: () => engine?.getViewport().zoom ?? 1,
+    setViewport: (viewport, options) => engine?.setViewport(viewport, options),
+    fitView: (options) => engine?.fitView(options),
+    zoomIn: (options) => engine?.zoomIn(options),
+    zoomOut: (options) => engine?.zoomOut(options),
+    zoomTo: (zoom, options) => engine?.zoomTo(zoom, options),
+    screenToFlowPosition: (point) => engine?.screenToFlowPosition(point) ?? point,
+    flowToScreenPosition: (point) => engine?.flowToScreenPosition(point) ?? point,
+    setSelection: (selection) => engine?.setSelection(selection),
+    getSelection: () => engine?.getSelection() ?? { nodes: [], edges: [] },
+    setNodePositionOverrides: (positions) => engine?.setNodePositionOverrides(positions),
+    toPng: (options) => requireEngine().toPng(options),
+    toSvg: (options) => requireEngine().toSvg(options),
+    redraw: () => engine?.requestRender(),
+    getStats: () => engine?.getStats() ?? NO_STATS,
+
+    update(next) {
+      if (destroyed) return;
+      const prev = current;
+      current = { ...prev, ...next };
+      if (!engine) return;
+      if (current.nodeTypes !== prev.nodeTypes || current.edgeTypes !== prev.edgeTypes) {
+        engine.setRenderers(current.nodeTypes, current.edgeTypes);
+      }
+      if (current.nodes !== prev.nodes) engine.setNodes(current.nodes);
+      if (current.edges !== prev.edges) engine.setEdges(current.edges);
+      if (ENGINE_OPTION_KEYS.some((key) => current[key] !== prev[key])) {
+        engine.setOptions(engineOptions(current));
+      }
+      if (current.background !== prev.background) engine.requestRender();
+    },
+
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      if (lostTimer) clearTimeout(lostTimer);
+      engine?.destroy();
+      engine = null;
+      element.remove();
+    },
+  };
+
+  try {
+    engine = new Engine(canvas);
+  } catch (error) {
+    // Report on the next microtask so the caller has the handle before onError runs.
+    queueMicrotask(() => p().onError?.(toError(error)));
+    return handle;
+  }
+
+  const started = engine;
+  started.setCallbacks(callbacks);
+  started.setOptions(engineOptions(current));
+  started.setRenderers(current.nodeTypes, current.edgeTypes);
+  started.setNodes(current.nodes);
+  started.setEdges(current.edges);
+  if (current.defaultViewport) {
+    started.setViewport(current.defaultViewport);
+  } else if (current.fitView !== false) {
+    // Wait a frame so the canvas has been measured.
+    requestAnimationFrame(() => requestAnimationFrame(() => engine === started && started.fitView()));
+  }
+  current.onInit?.(handle);
+  return handle;
+}
