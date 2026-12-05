@@ -62,6 +62,7 @@
       onPaneMouseMove: forward("onPaneMouseMove"),
       onViewportChange: forward("onViewportChange"),
       onFrame: forward("onFrame"),
+      onFallback: forward("onFallback"),
       onError: forward("onError"),
       onInit: (mounted) => {
         instance = mounted;
@@ -98,6 +99,7 @@
       connectionRadius: options.connectionRadius,
       selectionMode: options.selectionMode,
       background: options.background,
+      minimap: options.minimap,
     };
     handle?.update(next);
   });

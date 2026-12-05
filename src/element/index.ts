@@ -39,6 +39,7 @@ const EVENTS = {
   onViewportChange: ["viewport-change", ["viewport"]],
   onFrame: ["frame", ["stats"]],
   onInit: ["init", ["instance"]],
+  onFallback: ["fallback", ["error"]],
   onError: ["error", ["error"]],
 } as const satisfies Record<keyof FlowCallbacks, readonly [string, readonly string[]]>;
 
@@ -63,6 +64,8 @@ const DATA_KEYS = [
   "connectionRadius",
   "selectionMode",
   "background",
+  "renderer",
+  "minimap",
 ] as const satisfies readonly (keyof DataOptions)[];
 
 const STYLE = `:host{display:block;position:relative;}.root{position:absolute;inset:0;}`;

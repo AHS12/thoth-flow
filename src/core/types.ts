@@ -285,6 +285,9 @@ export interface FitViewOptions {
   duration?: number;
 }
 
+/** The backend drawing a canvas: the GPU (default) or the Canvas 2D fallback. */
+export type RendererKind = "webgl2" | "canvas2d";
+
 export interface FrameStats {
   frameMs: number;
   instances: number;
@@ -292,6 +295,8 @@ export interface FrameStats {
   visibleEdges: number;
   totalNodes: number;
   totalEdges: number;
+  /** "canvas2d" when WebGL2 was unavailable and the CPU fallback is drawing. */
+  renderer: RendererKind;
 }
 
 export interface ImageExportOptions {
@@ -333,4 +338,6 @@ export interface FlowInstance {
   /** Draws a frame; call after changing something a renderer's `version` reads. */
   redraw(): void;
   getStats(): FrameStats;
+  /** Which backend is drawing, or null before the canvas has started. */
+  getRenderer(): RendererKind | null;
 }

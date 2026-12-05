@@ -27,6 +27,8 @@ Accepted by `mount()`, `<ThothFlow>` in every framework, and `<thoth-flow>`.
 | `connectionRadius` | `number` | `20` | How close a dragged connection must come to a handle |
 | `selectionMode` | `"props" \| "internal"` | `"props"` | See [selection modes](/concepts/nodes-and-edges/#selection-modes) |
 | `background` | `{ gap?, size?, color } \| null` | none | Dot grid behind the canvas |
+| `minimap` | `boolean \| MiniMapOptions` | off | Overview of the whole diagram in a corner. See [Minimap](/concepts/minimap/) |
+| `renderer` | `"webgl2" \| "canvas2d"` | `"webgl2"` | GPU by default, with an automatic Canvas 2D fallback; `"canvas2d"` forces the fallback. Read once, at mount. See [GPU and the Canvas 2D fallback](/concepts/gpu-fallback/) |
 
 ## Callbacks
 
@@ -36,8 +38,9 @@ Thoth Flow adds:
 
 | Callback | Called |
 | --- | --- |
-| `onError(error)` | When WebGL2 cannot start, or the context is lost for good |
-| `onFrame(stats)` | After every drawn frame, with node counts and frame time |
+| `onFallback(error)` | When WebGL2 could not start or its context was lost for good, and the canvas switched to Canvas 2D |
+| `onError(error)` | When nothing can draw: neither WebGL2 nor Canvas 2D started |
+| `onFrame(stats)` | After every drawn frame, with node counts, frame time and the `renderer` in use |
 | `onEdgeControlDrag(drag)` | While a control point from an edge renderer's `controls` is dragged |
 
 ## Instance
@@ -56,6 +59,7 @@ From `mount()`'s return value, a ref, `onInit`, or `useThothFlow()`:
 | `toPng(options)` / `toSvg(options)` | Export the whole diagram |
 | `redraw()` | Draw again after something a renderer's `version()` reads changed |
 | `getStats()` | Last frame's statistics |
+| `getRenderer()` | `"webgl2"`, `"canvas2d"` after a fallback, or `null` before the canvas starts |
 
 `mount()`'s handle also has `update(options)`, `destroy()`, `element`, `overlay`, `viewportLayer` and `ready`.
 

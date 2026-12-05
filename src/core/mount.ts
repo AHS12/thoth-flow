@@ -6,6 +6,7 @@
  * `overlay` / `viewportLayer`.
  */
 import { Engine, type EngineCallbacks } from "./engine";
+import { MiniMap, type MiniMapOptions } from "./minimap";
 import type {
   Connection,
   EdgeChange,
@@ -18,6 +19,7 @@ import type {
   NodeChange,
   NodeHoverInfo,
   NodeRenderers,
+  RendererKind,
   SelectionParams,
   Viewport,
 } from "./types";
@@ -61,8 +63,14 @@ export interface FlowCallbacks {
   /** Called once, when the canvas is ready. */
   onInit?: ((instance: FlowInstance) => void) | undefined;
   /**
-   * The canvas cannot draw: WebGL2 could not start, or its context was lost
-   * and did not come back. Use it to show a fallback.
+   * WebGL2 could not start (or its context was lost and did not come back),
+   * so the canvas switched to the Canvas 2D fallback. Everything keeps
+   * working, only slower. `error` says why the GPU path was given up.
+   */
+  onFallback?: ((error: Error) => void) | undefined;
+  /**
+   * The canvas cannot draw at all: neither WebGL2 nor the Canvas 2D fallback
+   * could start. Use it to show something else instead.
    */
   onError?: ((error: Error) => void) | undefined;
 }
@@ -100,6 +108,17 @@ export interface FlowOptions extends FlowCallbacks {
   selectionMode?: "props" | "internal" | undefined;
   /** Dot grid drawn behind the canvas; `null` or omitted draws none. */
   background?: BackgroundOptions | null | undefined;
+  /**
+   * "webgl2" (default) draws on the GPU and falls back to Canvas 2D by itself
+   * when WebGL2 is unavailable. "canvas2d" forces the CPU fallback, for
+   * testing or to compare. Read once, at mount.
+   */
+  renderer?: RendererKind | undefined;
+  /**
+   * Shows a minimap in a corner: `true` for the defaults, or options to place
+   * and style it. Off by default. Can be switched on and off at any time.
+   */
+  minimap?: boolean | MiniMapOptions | undefined;
 }
 
 export interface FlowHandle extends FlowInstance {
@@ -109,8 +128,10 @@ export interface FlowHandle extends FlowInstance {
   readonly overlay: HTMLDivElement;
   /** Flow-space layer: its content pans and zooms with the diagram. */
   readonly viewportLayer: HTMLDivElement;
-  /** False when WebGL2 could not start; `onError` has been called. */
+  /** False when nothing could start; `onError` has been called. */
   readonly ready: boolean;
+  /** "webgl2", "canvas2d" after a fallback, or null when nothing could start. */
+  readonly renderer: RendererKind | null;
   /** Merges new options in. Pass only what changed. */
   update(options: Partial<FlowOptions>): void;
   /** Stops drawing, frees GPU memory and removes the created elements. */
@@ -118,7 +139,7 @@ export interface FlowHandle extends FlowInstance {
 }
 
 const CONTEXT_RESTORE_GRACE_MS = 4000;
-const NO_STATS: FrameStats = { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0 };
+const NO_STATS: FrameStats = { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: "webgl2" };
 const ORIGIN: Viewport = { x: 0, y: 0, zoom: 1 };
 
 const ENGINE_OPTION_KEYS = [
@@ -153,8 +174,12 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
   element.className = "thoth-flow";
   element.style.cssText = "position:relative;width:100%;height:100%;overflow:hidden;";
 
-  const canvas = document.createElement("canvas");
-  canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;";
+  const createCanvas = () => {
+    const created = document.createElement("canvas");
+    created.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;";
+    return created;
+  };
+  let canvas = createCanvas();
 
   // Flow-space layer: its transform follows the viewport every frame.
   const viewportLayer = document.createElement("div");
@@ -171,6 +196,20 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
   let engine: Engine | null = null;
   let lostTimer: ReturnType<typeof setTimeout> | null = null;
   let destroyed = false;
+  let minimap: MiniMap | null = null;
+
+  /** Creates, restyles or removes the minimap to match the `minimap` option. */
+  const syncMiniMap = () => {
+    const option = current.minimap;
+    if (!option) {
+      minimap?.destroy();
+      minimap = null;
+      return;
+    }
+    const settings: MiniMapOptions = option === true ? {} : option;
+    if (minimap) minimap.setOptions(settings);
+    else minimap = new MiniMap(element, () => engine, settings);
+  };
 
   const paintBackground = (viewport: Viewport) => {
     const bg = p().background;
@@ -228,10 +267,13 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     onPaneContextMenu: (event) => p().onPaneContextMenu?.(event),
     onPaneMouseMove: (event) => p().onPaneMouseMove?.(event),
     onViewportChange: (viewport) => p().onViewportChange?.(viewport),
-    // A lost context normally returns within moments; if it does not, report it.
+    // A lost context normally returns within moments; if it does not, carry on with Canvas 2D.
     onContextLost: () => {
       if (lostTimer) clearTimeout(lostTimer);
-      lostTimer = setTimeout(() => p().onError?.(new Error("thoth-flow: the WebGL context was lost and not restored")), CONTEXT_RESTORE_GRACE_MS);
+      lostTimer = setTimeout(() => {
+        lostTimer = null;
+        fallBack(new Error("thoth-flow: the WebGL context was lost and not restored"));
+      }, CONTEXT_RESTORE_GRACE_MS);
     },
     onContextRestored: () => {
       if (lostTimer) clearTimeout(lostTimer);
@@ -242,6 +284,7 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
       // Keep flow-space DOM locked to the canvas, on the same pixel grid.
       const dpr = window.devicePixelRatio || 1;
       viewportLayer.style.transform = `translate(${Math.round(viewport.x * dpr) / dpr}px, ${Math.round(viewport.y * dpr) / dpr}px) scale(${viewport.zoom})`;
+      minimap?.draw();
       p().onFrame?.(stats);
     },
   };
@@ -257,6 +300,9 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     viewportLayer,
     get ready() {
       return engine !== null;
+    },
+    get renderer() {
+      return engine?.renderer ?? null;
     },
     getNodes: () => engine?.getNodes() ?? [],
     getNode: (id) => engine?.getNode(id),
@@ -278,6 +324,7 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     toSvg: (options) => requireEngine().toSvg(options),
     redraw: () => engine?.requestRender(),
     getStats: () => engine?.getStats() ?? NO_STATS,
+    getRenderer: () => engine?.renderer ?? null,
 
     update(next) {
       if (destroyed) return;
@@ -293,32 +340,79 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
         engine.setOptions(engineOptions(current));
       }
       if (current.background !== prev.background) engine.requestRender();
+      if (current.minimap !== prev.minimap) syncMiniMap();
     },
 
     destroy() {
       if (destroyed) return;
       destroyed = true;
       if (lostTimer) clearTimeout(lostTimer);
-      engine?.destroy();
+      // mount() created this canvas and it is about to be removed, so give the GPU context back now.
+      engine?.destroy({ releaseContext: true });
       engine = null;
+      minimap?.destroy();
+      minimap = null;
       element.remove();
     },
   };
 
-  try {
-    engine = new Engine(canvas);
-  } catch (error) {
-    // Report on the next microtask so the caller has the handle before onError runs.
-    queueMicrotask(() => p().onError?.(toError(error)));
-    return handle;
+  /** Hands the current data and options to a freshly created engine. */
+  const configure = (created: Engine) => {
+    created.setCallbacks(callbacks);
+    created.setOptions(engineOptions(current));
+    created.setRenderers(current.nodeTypes, current.edgeTypes);
+    created.setNodes(current.nodes);
+    created.setEdges(current.edges);
+  };
+
+  /**
+   * Switches to the Canvas 2D fallback. A canvas element keeps the first kind
+   * of context it was asked for, so the fallback always gets a new element.
+   */
+  const fallBack = (reason: Error): boolean => {
+    if (destroyed) return false;
+    const previous = engine;
+    const viewport = previous?.getViewport();
+    const selection = previous?.getSelection();
+    previous?.destroy({ releaseContext: true });
+    engine = null;
+    const replacement = createCanvas();
+    canvas.replaceWith(replacement);
+    canvas = replacement;
+    let created: Engine;
+    try {
+      created = new Engine(canvas, { renderer: "canvas2d" });
+    } catch (error) {
+      queueMicrotask(() => p().onError?.(toError(error)));
+      return false;
+    }
+    engine = created;
+    configure(created);
+    if (viewport) created.setViewport(viewport);
+    if (selection && (selection.nodes.length || selection.edges.length)) created.setSelection(selection);
+    // Report on the next microtask so the caller has the handle before callbacks run.
+    queueMicrotask(() => p().onFallback?.(reason));
+    return true;
+  };
+
+  if (current.renderer === "canvas2d") {
+    try {
+      engine = new Engine(canvas, { renderer: "canvas2d" });
+    } catch (error) {
+      queueMicrotask(() => p().onError?.(toError(error)));
+      return handle;
+    }
+  } else {
+    try {
+      engine = new Engine(canvas, { renderer: "webgl2" });
+    } catch (error) {
+      if (!fallBack(toError(error))) return handle;
+    }
   }
 
-  const started = engine;
-  started.setCallbacks(callbacks);
-  started.setOptions(engineOptions(current));
-  started.setRenderers(current.nodeTypes, current.edgeTypes);
-  started.setNodes(current.nodes);
-  started.setEdges(current.edges);
+  const started = engine as Engine;
+  syncMiniMap();
+  if (started.renderer === "webgl2" || current.renderer === "canvas2d") configure(started);
   if (current.defaultViewport) {
     started.setViewport(current.defaultViewport);
   } else if (current.fitView !== false) {

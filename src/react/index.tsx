@@ -89,7 +89,8 @@ export const ThothFlow = forwardRef<FlowInstance, ThothFlowProps>(function Thoth
       toSvg: (opts) => h().toSvg(opts),
       redraw: () => handleRef.current?.redraw(),
       getStats: () =>
-        handleRef.current?.getStats() ?? { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0 },
+        handleRef.current?.getStats() ?? { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: "webgl2" },
+      getRenderer: () => handleRef.current?.getRenderer() ?? null,
     };
   }, []);
   useImperativeHandle(ref, () => instance, [instance]);
@@ -125,6 +126,7 @@ export const ThothFlow = forwardRef<FlowInstance, ThothFlowProps>(function Thoth
       onPaneMouseMove: forward("onPaneMouseMove"),
       onViewportChange: forward("onViewportChange"),
       onFrame: forward("onFrame"),
+      onFallback: forward("onFallback"),
       onError: forward("onError"),
       // mount() calls onInit before it returns, so publish the handle first.
       onInit: (mounted) => {
@@ -160,6 +162,7 @@ export const ThothFlow = forwardRef<FlowInstance, ThothFlowProps>(function Thoth
     connectionRadius,
     selectionMode,
     background,
+    minimap,
   } = options;
 
   useEffect(() => {
@@ -182,6 +185,7 @@ export const ThothFlow = forwardRef<FlowInstance, ThothFlowProps>(function Thoth
       connectionRadius,
       selectionMode,
       background,
+      minimap,
     });
   }, [
     nodes,
@@ -202,6 +206,7 @@ export const ThothFlow = forwardRef<FlowInstance, ThothFlowProps>(function Thoth
     connectionRadius,
     selectionMode,
     background,
+    minimap,
   ]);
 
   return (

@@ -7,6 +7,8 @@
  * only evaluate signed distance functions for per-pixel anti-aliasing.
  */
 
+import type { Atlas } from "./atlas";
+
 export const STRIDE = 24;
 export const MODE_RECT = 0;
 export const MODE_TEXT = 1;
@@ -134,6 +136,21 @@ void main() {
   }
 }`;
 
+/**
+ * What the engine writes primitives into each frame. Every primitive is one
+ * STRIDE-float record; `present` turns the records into pixels. The WebGL2
+ * batch draws them in one instanced call; the Canvas 2D fallback replays them.
+ */
+export interface RenderBatch {
+  data: Float32Array;
+  count: number;
+  begin(): void;
+  /** Reserves one record and returns its offset into `data`. */
+  next(): number;
+  /** Draws the records written since `begin` onto the canvas. */
+  present(atlas: Atlas, width: number, height: number): void;
+}
+
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type);
   if (!shader) throw new Error("thoth-flow: could not create shader");
@@ -147,7 +164,7 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string): WebG
   return shader;
 }
 
-export class Batch {
+export class Batch implements RenderBatch {
   data = new Float32Array(STRIDE * 4096);
   count = 0;
   private program: WebGLProgram;
@@ -220,6 +237,12 @@ export class Batch {
     }
     this.count++;
     return offset;
+  }
+
+  present(atlas: Atlas, width: number, height: number): void {
+    this.gl.bindTexture(this.gl.TEXTURE_2D, this.texture);
+    atlas.upload(this.gl);
+    this.flush(width, height);
   }
 
   flush(width: number, height: number): void {

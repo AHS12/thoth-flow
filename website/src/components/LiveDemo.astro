@@ -9,24 +9,60 @@ interface Props {
   scene?: string
   /** Also offer the scene's larger sizes, with frame stats (the playground). */
   sizes?: boolean
+  /** Offer the renderer switch: WebGL2, the Canvas 2D fallback, or a simulated device without WebGL2. */
+  renderers?: boolean
+  /** Show the minimap, with a button to hide it. */
+  minimap?: boolean
   tall?: boolean
 }
-const { scene = 'workflow', sizes = false, tall = false } = Astro.props
+const { scene = 'workflow', sizes = false, renderers = false, minimap = false, tall = false } = Astro.props
 ---
 
-<figure class:list={['tf-demo', 'not-content', { 'tf-demo--tall': tall }]} data-scene={scene} data-sizes={sizes ? '' : undefined}>
+<figure
+  class:list={['tf-demo', 'not-content', { 'tf-demo--tall': tall }]}
+  data-scene={scene}
+  data-sizes={sizes ? '' : undefined}
+  data-renderers={renderers ? '' : undefined}
+  data-minimap={minimap ? '' : undefined}
+>
   <div class="tf-demo__bar">
     <div class="tf-demo__tabs" role="tablist" aria-label="Diagram type"></div>
     <div class="tf-demo__sizes" role="group" aria-label="Node count"></div>
     <span class="tf-demo__stats"></span>
+  </div>
+  <div class="tf-demo__bar tf-demo__bar--renderer" hidden>
+    <span class="tf-demo__label">Renderer</span>
+    <div class="tf-demo__renderers" role="group" aria-label="Renderer"></div>
+    <button type="button" class="tf-demo__toggle" hidden>Minimap</button>
   </div>
   <div class="tf-demo__canvas"></div>
   <figcaption class="tf-demo__caption"></figcaption>
 </figure>
 
 <script>
-  import { addEdge, applyEdgeChanges, applyNodeChanges, mount, type FlowEdge, type FlowNode } from 'thoth-flow'
+  import { addEdge, applyEdgeChanges, applyNodeChanges, mount, type FlowEdge, type FlowHandle, type FlowNode, type Viewport } from 'thoth-flow'
   import { PALETTES, SCENES, sceneById, type ThemeName } from '@examples/shared'
+  import type { MiniMapOptions, RGBA } from 'thoth-flow'
+
+  type Mode = 'webgl2' | 'canvas2d' | 'no-gpu'
+  const MODES: { id: Mode; label: string }[] = [
+    { id: 'webgl2', label: 'WebGL2 · GPU' },
+    { id: 'canvas2d', label: 'Canvas 2D · CPU' },
+    { id: 'no-gpu', label: 'No GPU (simulated)' },
+  ]
+  const RENDERER_NAMES = { webgl2: 'WebGL2', canvas2d: 'Canvas 2D' } as const
+
+  const rgba = (c: RGBA, alpha = c[3]) => `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${alpha})`
+  /** Minimap colours that match the site theme. */
+  const minimapLook = (theme: ThemeName): MiniMapOptions => {
+    const p = PALETTES[theme]
+    return {
+      backgroundColor: rgba(p.card),
+      borderColor: rgba(p.border),
+      maskColor: theme === 'dark' ? 'rgba(0,0,0,0.35)' : 'rgba(100,116,139,0.16)',
+      maskStrokeColor: rgba(p.accent, 0.9),
+    }
+  }
 
   const currentTheme = (): ThemeName => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')
 
@@ -38,52 +74,98 @@ const { scene = 'workflow', sizes = false, tall = false } = Astro.props
     return b
   }
 
+  /**
+   * Runs `start` as if this browser had no WebGL at all: WebGL contexts come
+   * back as null, exactly like on a device without a usable GPU. Only canvases
+   * created during `start` are affected.
+   */
+  function withoutWebGL<T>(start: () => T): T {
+    const original = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+      if (type === 'webgl2' || type === 'webgl' || type === 'experimental-webgl') return null
+      return (original as (...args: unknown[]) => unknown).call(this, type, ...rest)
+    } as typeof original
+    try {
+      return start()
+    } finally {
+      HTMLCanvasElement.prototype.getContext = original
+    }
+  }
+
   for (const host of document.querySelectorAll<HTMLElement>('.tf-demo')) {
     const tabs = host.querySelector<HTMLElement>('.tf-demo__tabs')!
     const sizeGroup = host.querySelector<HTMLElement>('.tf-demo__sizes')!
     const stats = host.querySelector<HTMLElement>('.tf-demo__stats')!
     const canvas = host.querySelector<HTMLElement>('.tf-demo__canvas')!
     const caption = host.querySelector<HTMLElement>('.tf-demo__caption')!
+    const rendererBar = host.querySelector<HTMLElement>('.tf-demo__bar--renderer')!
+    const rendererGroup = host.querySelector<HTMLElement>('.tf-demo__renderers')!
     const withSizes = host.dataset.sizes !== undefined
+    const withRenderers = host.dataset.renderers !== undefined
+    const withMinimap = host.dataset.minimap !== undefined
+    const minimapToggle = host.querySelector<HTMLButtonElement>('.tf-demo__toggle')!
+    let showMinimap = withMinimap
 
     let scene = sceneById(host.dataset.scene ?? 'workflow')
     let count = scene.sizes[0] ?? 20
     let theme = currentTheme()
+    let mode: Mode = 'webgl2'
     let nodes: FlowNode[] = []
     let edges: FlowEdge[] = []
+    let notice = ''
 
     const look = () => {
       const palette = PALETTES[theme]
       canvas.style.background = palette.canvas
-      return { ...scene.renderers(theme), background: { gap: 20, size: 1.5, color: palette.dots } }
+      return {
+        ...scene.renderers(theme),
+        background: { gap: 20, size: 1.5, color: palette.dots },
+        minimap: showMinimap ? minimapLook(theme) : false,
+      }
+    }
+    const showCaption = () => {
+      caption.textContent = notice ? `${notice} ${scene.blurb}` : scene.blurb
+      caption.classList.toggle('tf-demo__caption--notice', notice !== '')
     }
 
-    const flow = mount(canvas, {
-      nodes,
-      edges,
-      ...look(),
-      minZoom: 0.002,
-      onNodesChange: (changes) => flow.update({ nodes: (nodes = applyNodeChanges(changes, nodes)) }),
-      onEdgesChange: (changes) => flow.update({ edges: (edges = applyEdgeChanges(changes, edges)) }),
-      onConnect: (connection) => flow.update({ edges: (edges = addEdge(connection, edges)) }),
-      onFrame: (s) => {
-        if (!withSizes) return
-        stats.textContent = `${s.visibleNodes.toLocaleString()} / ${s.totalNodes.toLocaleString()} on screen · ${s.frameMs.toFixed(1)} ms`
-      },
-      onError: (error) => {
-        canvas.replaceChildren(
-          Object.assign(document.createElement('p'), {
-            className: 'tf-demo__fallback',
-            textContent: `The GPU canvas could not start here: ${error.message}`,
-          }),
-        )
-      },
-    })
+    let flow: FlowHandle
+    const start = (viewport?: Viewport): FlowHandle => {
+      const created = () =>
+        mount(canvas, {
+          nodes,
+          edges,
+          ...look(),
+          ...(viewport ? { defaultViewport: viewport } : {}),
+          minZoom: 0.002,
+          renderer: mode === 'canvas2d' ? 'canvas2d' : 'webgl2',
+          onNodesChange: (changes) => flow.update({ nodes: (nodes = applyNodeChanges(changes, nodes)) }),
+          onEdgesChange: (changes) => flow.update({ edges: (edges = applyEdgeChanges(changes, edges)) }),
+          onConnect: (connection) => flow.update({ edges: (edges = addEdge(connection, edges)) }),
+          onFrame: (s) => {
+            if (!withSizes && !withRenderers) return
+            stats.textContent = `${s.visibleNodes.toLocaleString()} / ${s.totalNodes.toLocaleString()} on screen · ${s.frameMs.toFixed(1)} ms · ${RENDERER_NAMES[s.renderer]}`
+          },
+          onFallback: () => {
+            notice = 'WebGL2 is not available here, so this canvas switched to the Canvas 2D fallback.'
+            showCaption()
+          },
+          onError: (error) => {
+            canvas.replaceChildren(
+              Object.assign(document.createElement('p'), {
+                className: 'tf-demo__fallback',
+                textContent: `The canvas could not start here: ${error.message}`,
+              }),
+            )
+          },
+        })
+      return mode === 'no-gpu' ? withoutWebGL(created) : created()
+    }
+    flow = start()
 
     const load = () => {
       ;({ nodes, edges } = scene.build(count))
       flow.update({ nodes, edges, ...look() })
-      caption.textContent = scene.blurb
+      showCaption()
       for (const b of tabs.children) b.setAttribute('aria-selected', String((b as HTMLElement).dataset.id === scene.id))
       sizeGroup.replaceChildren(
         ...(withSizes
@@ -112,6 +194,38 @@ const { scene = 'workflow', sizes = false, tall = false } = Astro.props
       b.dataset.id = s.id
       b.setAttribute('role', 'tab')
       tabs.append(b)
+    }
+
+    if (withMinimap) {
+      rendererBar.hidden = false
+      minimapToggle.hidden = false
+      minimapToggle.setAttribute('aria-pressed', String(showMinimap))
+      minimapToggle.onclick = () => {
+        showMinimap = !showMinimap
+        minimapToggle.setAttribute('aria-pressed', String(showMinimap))
+        flow.update({ minimap: showMinimap ? minimapLook(theme) : false })
+      }
+    }
+    if (!withRenderers) host.querySelector<HTMLElement>('.tf-demo__label')!.hidden = !withRenderers
+
+    if (withRenderers) {
+      rendererBar.hidden = false
+      const buttons = MODES.map(({ id, label }) => {
+        const b = button(label, () => {
+          if (id === mode) return
+          mode = id
+          notice = ''
+          // The renderer is chosen when the canvas starts, so switching starts a new one with the same data.
+          const viewport = flow.getViewport()
+          flow.destroy()
+          flow = start(viewport)
+          showCaption()
+          buttons.forEach((other) => other.setAttribute('aria-pressed', String(other === b)))
+        })
+        b.setAttribute('aria-pressed', String(id === mode))
+        return b
+      })
+      rendererGroup.replaceChildren(...buttons)
     }
     load()
 

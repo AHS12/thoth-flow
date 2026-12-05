@@ -154,6 +154,8 @@ export class Atlas {
   /** Rasterisations performed since `beginFrame`. */
   rasterised = 0;
   full = false;
+  /** Bumped on every reset; anything cached from atlas cells is stale once it changes. */
+  generation = 0;
 
   constructor(size: number) {
     this.size = size;
@@ -174,6 +176,7 @@ export class Atlas {
   }
 
   reset(): void {
+    this.generation++;
     this.exact.clear();
     this.latest.clear();
     this.shelfX = 0;

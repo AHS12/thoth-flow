@@ -1,6 +1,6 @@
 {
   "name": "thoth-flow",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "GPU-rendered node and edge canvas with an XY Flow-shaped API, for React, Vue, Svelte and plain JavaScript.",
   "keywords": [
     "diagram",

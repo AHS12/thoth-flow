@@ -65,6 +65,7 @@ export function App() {
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             background={background}
+            minimap
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}

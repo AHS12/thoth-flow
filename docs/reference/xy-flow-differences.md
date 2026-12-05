@@ -13,13 +13,14 @@ Node, edge, change and connection shapes; `applyNodeChanges`, `applyEdgeChanges`
 - **`selectionMode="internal"`** lets selection live inside the canvas, so large graphs do not re-render on every click.
 - **`setNodePositionOverrides()`** moves nodes visually during a gesture without touching your data.
 - **`toPng()` / `toSvg()`** are built in.
-- **`onError`, `onFrame`** report GPU failure and frame statistics.
+- **The minimap is an option, not a component:** `minimap` (or `minimap={{ position, nodeColor, ... }}`) instead of a `<MiniMap>` child, so it works the same in every framework. See [Minimap](/concepts/minimap/).
+- **`renderer`, `onFallback`, `onError`, `onFrame`** cover the GPU / Canvas 2D fallback and frame statistics.
 
 ## Not there yet
 
 These XY Flow features have no Thoth Flow counterpart yet. For now, build them with overlay children or the instance API:
 
-- `<MiniMap>`, `<Controls>`, `<Panel>` and `<NodeToolbar>` components
+- `<Controls>`, `<Panel>` and `<NodeToolbar>` components
 - Edge labels as HTML (use an edge renderer's `decorate`)
 - Sub-flows and parent/child nodes
 - Keyboard navigation and an accessibility tree for nodes

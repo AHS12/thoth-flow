@@ -58,6 +58,7 @@
         {nodeTypes}
         {edgeTypes}
         {background}
+        minimap
         onNodesChange={(changes) => (nodes = applyNodeChanges(changes, nodes))}
         onEdgesChange={(changes) => (edges = applyEdgeChanges(changes, edges))}
         onConnect={(connection) => (edges = addEdge(connection, edges))}

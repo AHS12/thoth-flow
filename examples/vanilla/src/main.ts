@@ -30,7 +30,7 @@ for (const n of SIZES) {
 }
 document.getElementById("fit")!.onclick = () => flow.instance?.fitView({ duration: 300 });
 
-flow.setOptions({ nodeTypes, edgeTypes, background: { gap: 20, size: 1.5, color: "#cbd5e1" } });
+flow.setOptions({ nodeTypes, edgeTypes, background: { gap: 20, size: 1.5, color: "#cbd5e1" }, minimap: true });
 load(SIZES[0]);
 
 flow.addEventListener("nodes-change", (e) => {

@@ -6,7 +6,8 @@
  * `thoth-flow/element`.
  */
 export { mount, type BackgroundOptions, type FlowCallbacks, type FlowHandle, type FlowOptions } from "./mount";
-export { Engine, type EngineCallbacks, type EngineOptions } from "./engine";
+export type { MiniMapOptions } from "./minimap";
+export { Engine, WebGL2UnavailableError, type EngineCallbacks, type EngineOptions } from "./engine";
 export { applyEdgeChanges, applyNodeChanges, addEdge } from "./changes";
 export { fitText, measureText, wrapText } from "./atlas";
 export { parseColor, withAlpha } from "./color";

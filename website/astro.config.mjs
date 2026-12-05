@@ -35,7 +35,10 @@ export default defineConfig({
       customCss: ['./src/styles/theme.css'],
       lastUpdated: true,
       credits: false,
-      social: [{ icon: 'github', label: 'Source code on GitHub', href: repoUrl }],
+      social: [
+        { icon: 'github', label: 'Source code on GitHub', href: repoUrl },
+        { icon: 'npm', label: 'thoth-flow on npm', href: 'https://www.npmjs.com/package/thoth-flow' },
+      ],
       components: {
         Hero: './src/components/Hero.astro',
         SocialIcons: './src/components/SocialIcons.astro',
@@ -53,7 +56,7 @@ export default defineConfig({
         },
         {
           label: 'Concepts',
-          items: ['concepts/nodes-and-edges', 'concepts/node-renderers', 'concepts/gpu-fallback'],
+          items: ['concepts/nodes-and-edges', 'concepts/node-renderers', 'concepts/minimap', 'concepts/gpu-fallback'],
         },
         {
           label: 'Frameworks',

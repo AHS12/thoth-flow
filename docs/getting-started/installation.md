@@ -8,12 +8,14 @@ npm install thoth-flow
 # or: pnpm add thoth-flow / yarn add thoth-flow / bun add thoth-flow
 ```
 
+The package is [thoth-flow on npm](https://www.npmjs.com/package/thoth-flow); its source is on [GitHub](https://github.com/AHS12/thoth-flow).
+
 There is nothing else to install. React, Vue and Svelte are optional peer dependencies: the one your app already has is used.
 
 ## Requirements
 
 - An ES module bundler (Vite, webpack 5, Rollup, esbuild, Next.js, Nuxt, SvelteKit, Angular CLI). The package ships ES modules only.
-- A browser with WebGL2: Chrome and Edge 56+, Firefox 51+, Safari 15+. Devices without it, or with software-only WebGL, get an `onError` call so you can show something else; see [GPU fallback](/concepts/gpu-fallback/).
+- Any modern browser. Thoth Flow draws with WebGL2 (Chrome and Edge 56+, Firefox 51+, Safari 15+) and falls back to Canvas 2D by itself where WebGL2 is unavailable; see [GPU and the Canvas 2D fallback](/concepts/gpu-fallback/).
 - The canvas fills its parent, so the parent element needs a height.
 
 ## Server rendering

@@ -5,6 +5,8 @@ description: What Thoth Flow is, and when to use it instead of XY Flow.
 
 Thoth Flow is a node and edge canvas that draws with WebGL2 instead of one DOM element per node. Its data shapes, props and events follow [XY Flow](https://xyflow.com), so most of what you know carries over.
 
+It is built for the GPU, and does not depend on one: where WebGL2 is unavailable it falls back to Canvas 2D by itself, so a diagram always renders. See [GPU and the Canvas 2D fallback](/concepts/gpu-fallback/).
+
 ## Used in production by ThothBlueprint
 
 Thoth Flow was built for, and is battle-tested in, [ThothBlueprint](https://github.com/AHS12/thoth-blueprint), an open-source, offline-first database diagram editor. ThothBlueprint switches to Thoth Flow automatically for diagrams with more than 50 tables, and schemas with 5,000 tables pan and zoom smoothly in it.

@@ -58,6 +58,7 @@ const onFrame = (s: FrameStats) => {
         :node-types="nodeTypes"
         :edge-types="edgeTypes"
         :background="background"
+        minimap
         @nodes-change="onNodesChange"
         @edges-change="onEdgesChange"
         @connect="onConnect"

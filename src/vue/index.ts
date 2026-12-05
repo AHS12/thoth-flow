@@ -34,9 +34,11 @@ import {
   type FlowNode,
   type FlowOptions,
   type FrameStats,
+  type MiniMapOptions,
   type NodeChange,
   type NodeHoverInfo,
   type NodeRenderers,
+  type RendererKind,
   type SelectionParams,
   type Viewport,
 } from "thoth-flow";
@@ -69,6 +71,10 @@ export const ThothFlow = defineComponent({
     connectionRadius: { type: Number, default: undefined },
     selectionMode: { type: String as PropType<"props" | "internal">, default: undefined },
     background: { type: Object as PropType<BackgroundOptions | null>, default: undefined },
+    /** "webgl2" (default, falls back to Canvas 2D on its own) or "canvas2d" to force the fallback. Read once. */
+    renderer: { type: String as PropType<RendererKind>, default: undefined },
+    /** `true` or minimap options to show a minimap; off by default. */
+    minimap: { type: [Boolean, Object] as PropType<boolean | MiniMapOptions>, default: undefined },
   },
   emits: {
     nodesChange: (_changes: NodeChange[]) => true,
@@ -95,6 +101,7 @@ export const ThothFlow = defineComponent({
     viewportChange: (_viewport: Viewport) => true,
     frame: (_stats: FrameStats) => true,
     init: (_instance: FlowInstance) => true,
+    fallback: (_error: Error) => true,
     error: (_error: Error) => true,
   },
   setup(props, { emit, slots, expose }) {
@@ -138,6 +145,7 @@ export const ThothFlow = defineComponent({
         onPaneMouseMove: (event) => emit("paneMouseMove", event),
         onViewportChange: (viewport) => emit("viewportChange", viewport),
         onFrame: (stats) => emit("frame", stats),
+        onFallback: (error) => emit("fallback", error),
         onError: (error) => emit("error", error),
         onInit: (instance) => emit("init", instance),
       });
@@ -181,7 +189,8 @@ export const ThothFlow = defineComponent({
       },
       redraw: () => call((x) => x.redraw(), undefined),
       getStats: () =>
-        call((x) => x.getStats(), { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0 }),
+        call((x) => x.getStats(), { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: "webgl2" }),
+      getRenderer: () => call((x) => x.getRenderer(), null),
     };
     expose(instance);
 

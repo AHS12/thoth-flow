@@ -36,6 +36,18 @@
   gap: 0.25rem;
 }
 .tf-demo__sizes:empty { display: none; }
+.tf-demo__bar[hidden] { display: none; }
+.tf-demo__bar--renderer { padding-block: 0.375rem; }
+.tf-demo__label {
+  font-size: var(--sl-text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--sl-color-gray-3);
+}
+.tf-demo__renderers { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.tf-demo__toggle { margin-inline-start: auto; }
+.tf-demo__toggle[hidden], .tf-demo__label[hidden] { display: none; }
 .tf-demo__bar button {
   padding: 0.25rem 0.75rem;
   border: 1px solid transparent;
@@ -68,6 +80,7 @@
   color: var(--sl-color-gray-3);
   font-size: var(--sl-text-xs);
 }
+.tf-demo__caption--notice { color: var(--sl-color-orange-high, #fdba74); }
 .tf-demo__fallback { margin: 0; padding: 1rem; color: var(--sl-color-red-high, #f87171); }
 
 /* Home page hero title highlight. */

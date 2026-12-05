@@ -4,7 +4,7 @@ description: A GPU-rendered node and edge canvas with an XY Flow-shaped API, for
 template: splash
 hero:
   title: 'Diagrams with <span class="accent">thousands</span> of nodes, drawn on the GPU'
-  tagline: 'Workflows, schemas, org charts, mind maps: anything made of nodes and edges. The API you know from XY Flow, rendered with WebGL2, from one package for React, Vue, Svelte and plain JavaScript.'
+  tagline: 'Workflows, schemas, org charts, mind maps: anything made of nodes and edges. The API you know from XY Flow, rendered with WebGL2, with an automatic Canvas 2D fallback when there is no GPU. One package for React, Vue, Svelte and plain JavaScript.'
   actions:
     - text: Get started
       link: /getting-started/introduction/
@@ -27,15 +27,15 @@ import { Card, CardGrid, LinkCard, Steps, Tabs, TabItem } from '@astrojs/starlig
   items={[
     { value: '10,000+', label: 'rich nodes, smooth to pan and zoom' },
     { value: '0', label: 'DOM elements per node' },
-    { value: '~27 KB', label: 'gzipped, no dependencies' },
+    { value: '~30 KB', label: 'gzipped, no dependencies' },
     { value: '4', label: 'ways in: React, Vue, Svelte, web component' },
   ]}
 />
 
 <UsedBy />
 
-<Section eyebrow="Live" title="One engine, any kind of diagram" lead="Every example below is the same canvas with a different node renderer. Drag nodes, pan the background, zoom with the wheel. The playground loads up to 10,000 of each.">
-  <LiveDemo scene="workflow" />
+<Section eyebrow="Live" title="One engine, any kind of diagram" lead="Every example below is the same canvas with a different node renderer. Drag nodes, pan the background, zoom with the wheel, and switch the renderer to see the GPU and the Canvas 2D fallback draw the same thing. The playground loads up to 10,000 of each.">
+  <LiveDemo scene="workflow" renderers minimap />
 </Section>
 
 <Section eyebrow="Why" title="Built for big, rich diagrams">
@@ -49,8 +49,14 @@ import { Card, CardGrid, LinkCard, Steps, Tabs, TabItem } from '@astrojs/starlig
     <Card title="XY Flow-shaped" icon="puzzle">
       Same node, edge, change and connection shapes and the same prop and event names, down to `applyNodeChanges`.
     </Card>
-    <Card title="Fails gracefully" icon="warning">
-      No WebGL2? `onError` fires instead of a crash, and `detectGpuSupport()` lets you choose a fallback up front.
+    <Card title="Minimap built in" icon="seti:image">
+      One option, `minimap`, adds an overview of the whole diagram that you can click, drag and zoom. Off by default.
+    </Card>
+    <Card title="Export built in" icon="document">
+      `toPng()` and `toSvg()` export the whole diagram, not just what is on screen, from the same drawing the canvas uses.
+    </Card>
+    <Card title="Renders without a GPU too" icon="laptop">
+      GPU first. When WebGL2 is unavailable, it falls back to Canvas 2D by itself, so your diagram still renders.
     </Card>
   </CardGrid>
 </Section>
@@ -106,9 +112,22 @@ import { Card, CardGrid, LinkCard, Steps, Tabs, TabItem } from '@astrojs/starlig
 
   2. **Record.** The drawing is recorded once into a display list and cached until the node, its selection or your `version()` changes.
 
-  3. **Draw.** Every frame, the visible display lists are replayed as one batch of GPU instances. Tiny nodes collapse to coloured chips, so zooming out to 10,000 nodes stays cheap.
+  3. **Draw.** Every frame, the visible display lists are replayed as one batch of GPU instances. Tiny nodes collapse to coloured chips, so zooming out to 10,000 nodes stays cheap. Without a GPU, the same primitives are replayed with Canvas 2D instead.
 
   </Steps>
+</Section>
+
+<Section eyebrow="Fallback" title="GPU first, never a blank canvas" lead="Thoth Flow always starts on WebGL2. If a device has no usable GPU, or the GPU context is lost and does not come back, it switches to a Canvas 2D renderer by itself, keeps the viewport and selection, and tells you through onFallback. Same data, same picture, no code changes.">
+  <CardGrid>
+    <Card title="Same picture" icon="seti:image">
+      Exports from both renderers differ on fewer than 0.2 % of pixels, all of them anti-aliased edges. Text is identical: both use the same text atlas.
+    </Card>
+    <Card title="Still fast" icon="rocket">
+      10,000 workflow steps zoomed out: 4.3 ms per frame on WebGL2, 14.1 ms on Canvas 2D. 560 fully detailed tables on screen: 1.8 ms and 9.2 ms.
+    </Card>
+  </CardGrid>
+
+  The engine does the heavy lifting on both paths: it only draws what is on screen, records each node once, and collapses tiny nodes into chips. The GPU then gives you headroom: two to four times less CPU work per frame, which leaves room for animation, bigger screens and slower machines. Numbers are from one desktop machine in Chrome; a device without a GPU usually has a slower CPU too. [How the fallback works](/concepts/gpu-fallback/) · [Compare them in the playground](/playground/)
 </Section>
 
 <Section eyebrow="Next" title="Start building">

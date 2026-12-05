@@ -29,6 +29,16 @@ Nodes are drawn with WebGL2 from cached display lists instead of one DOM element
 
 > Status: pre-release (0.x). The API follows XY Flow and may still change before 1.0.
 
+## Features
+
+- **GPU first:** WebGL2 rendering from cached display lists, with no DOM element per node.
+- **Canvas 2D fallback:** no usable GPU? It switches to Canvas 2D by itself and the diagram still renders. [More below](#gpu-first-with-a-canvas-2d-fallback).
+- **Crisp text:** rasterised by the browser's own font engine at device resolution.
+- **XY Flow-shaped API:** the same node, edge and change shapes, prop names and helpers (`applyNodeChanges`, `addEdge`, ...).
+- **Every framework from one package:** React, Vue, Svelte, a `<thoth-flow>` web component, and plain JavaScript.
+- **Minimap:** one option, off by default. Click, drag or wheel on it to move around.
+- **PNG and SVG export** of the whole diagram.
+
 ## Used by
 
 <table>
@@ -60,6 +70,8 @@ One package, one entry point per framework. Frameworks are optional peer depende
 | `thoth-flow/vue` | Vue 3 |
 | `thoth-flow/svelte` | Svelte 5 |
 | `thoth-flow/element` | `<thoth-flow>` web component for Angular, Solid, Lit, plain HTML |
+
+Optional extras such as the [minimap](https://thoth-flow.ahs12.xyz/concepts/minimap/) are options on the same component (`minimap`), off by default.
 
 ## Quick start (React)
 
@@ -104,9 +116,27 @@ export function App() {
 
 Vue, Svelte, web component and plain JavaScript versions are in the [quick start](https://thoth-flow.ahs12.xyz/getting-started/quick-start/).
 
-## Browser support
+## GPU first, with a Canvas 2D fallback
 
-WebGL2: Chrome and Edge 56+, Firefox 51+, Safari 15+. When the canvas cannot start, it calls `onError` instead of throwing, and `detectGpuSupport()` lets you check ahead of time. See [GPU fallback](https://thoth-flow.ahs12.xyz/concepts/gpu-fallback/).
+Every canvas starts on **WebGL2** (Chrome and Edge 56+, Firefox 51+, Safari 15+). When WebGL2 cannot run, Thoth Flow does not show an error: it switches to a **Canvas 2D** renderer that draws the same scene on the CPU.
+
+| Situation | What happens |
+| --- | --- |
+| WebGL2 works (almost every desktop and phone) | Draws with WebGL2 |
+| No WebGL2, or the GPU is blocked or disabled | Draws with Canvas 2D and calls `onFallback` |
+| The GPU context is lost and does not come back | Switches to Canvas 2D in place, keeping the viewport and selection, and calls `onFallback` |
+| Neither can start | Calls `onError` |
+
+Nothing in your code changes. Both renderers draw from the same data with the same text atlas, so the picture is the same (exports differ on fewer than 0.2 % of pixels, all anti-aliased edges). The fallback is slower with very large detailed views: on one desktop in Chrome, 10,000 nodes zoomed out took 4.3 ms per frame on WebGL2 and 14.1 ms on Canvas 2D.
+
+```tsx
+<ThothFlow
+  {...props}
+  onFallback={(reason) => console.info("Drawing without the GPU:", reason.message)}
+/>
+```
+
+`instance.getRenderer()` (or `stats.renderer` in `onFrame`) tells you which renderer is drawing. To try the fallback on a machine with a GPU, pass `renderer="canvas2d"`. More in [GPU and the Canvas 2D fallback](https://thoth-flow.ahs12.xyz/concepts/gpu-fallback/), and compare both in the [playground](https://thoth-flow.ahs12.xyz/playground/).
 
 ## Repository layout
 

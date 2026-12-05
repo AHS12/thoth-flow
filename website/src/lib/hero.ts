@@ -156,7 +156,7 @@ export function heroGraph(accentColor: string): { nodes: FlowNode[]; edges: Flow
   const nodes: FlowNode[] = []
   const edges: HeroEdge[] = []
   const engineY = 0
-  nodes.push({ id: 'engine', type: 'engine', position: { x: 250, y: engineY }, data: { label: 'Thoth Flow', sub: 'WebGL2 engine' } })
+  nodes.push({ id: 'engine', type: 'engine', position: { x: 250, y: engineY }, data: { label: 'Thoth Flow', sub: 'WebGL2 · Canvas 2D' } })
   inputs.forEach(([id, s, color, ic], i) => {
     nodes.push({ id, type: 'chip', position: { x: 0, y: engineY + ENGINE_H / 2 - CHIP_H / 2 + (i - 1) * 74 }, data: { label: labels[id] ?? id, sub: s, color, icon: ic } })
     edges.push({ id: `${id}-engine`, source: id, target: 'engine', data: { color, speed: 34 } })

@@ -4,7 +4,8 @@
  * only feeds it data and listens to callbacks.
  */
 import { Atlas, clearTextCaches, fontMetrics } from "./atlas";
-import { Batch, MODE_DASH, MODE_LINE, MODE_RECT, MODE_SHADOW, MODE_TEXT } from "./batch";
+import { Batch, MODE_DASH, MODE_LINE, MODE_RECT, MODE_SHADOW, MODE_TEXT, type RenderBatch } from "./batch";
+import { CanvasBatch } from "./canvas-batch";
 import { Recorder, type Cmd } from "./display-list";
 import { distanceToPolylineSq, smoothStepGeometry } from "./path";
 import { commandsToSvg, polylineToSvg } from "./svg";
@@ -31,6 +32,7 @@ import {
   type ResizeSpec,
   type RGBA,
   type SelectionParams,
+  type RendererKind,
   type Side,
   type Viewport,
   type XY,
@@ -188,9 +190,19 @@ interface Press {
   box?: { x: number; y: number };
 }
 
+/** Thrown by the Engine constructor when WebGL2 is not available; `mount()` then falls back to Canvas 2D. */
+export class WebGL2UnavailableError extends Error {
+  constructor(message = "thoth-flow: WebGL2 is not available") {
+    super(message);
+    this.name = "WebGL2UnavailableError";
+  }
+}
+
 export class Engine {
-  private gl: WebGL2RenderingContext;
-  private batch: Batch;
+  /** Which backend draws this canvas. Fixed for the engine's lifetime. */
+  readonly renderer: RendererKind;
+  private gl: WebGL2RenderingContext | null = null;
+  private batch: RenderBatch;
   private atlas: Atlas;
   private options: EngineOptions = { ...DEFAULT_OPTIONS };
   private callbacks: EngineCallbacks = {};
@@ -215,6 +227,8 @@ export class Engine {
   private edgeRenderers: Record<string, EdgeRenderer> = {};
   private nodeCache = new WeakMap<object, NodeCache>();
   private version = 1;
+  /** Bumped when node positions or sizes may have changed; read by overlays such as the minimap. */
+  private layoutStamp = 0;
 
   private selNodes = new Set<string>();
   private selEdges = new Set<string>();
@@ -240,7 +254,7 @@ export class Engine {
   private contextLost = false;
   private exporting = false;
   private resizeObserver: ResizeObserver;
-  private stats: FrameStats = { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0 };
+  private stats: FrameStats;
 
   private press: Press | null = null;
   private touches = new Map<number, XY>();
@@ -249,13 +263,36 @@ export class Engine {
   private hoverEdgeId: string | null = null;
   private lastClick = { time: 0, key: "" };
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
-    const gl = canvas.getContext("webgl2", { antialias: false, alpha: true, premultipliedAlpha: true, depth: false, stencil: false });
-    if (!gl) throw new Error("thoth-flow: WebGL2 is not available");
-    this.gl = gl;
-    const maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
-    this.atlas = new Atlas(Math.min(maxTexture, (window.devicePixelRatio || 1) > 1 ? 4096 : 2048));
-    this.batch = new Batch(gl, this.atlas.size);
+  /**
+   * `renderer` picks the backend: "webgl2" (the default, GPU) or "canvas2d"
+   * (the CPU fallback). A canvas element can only ever hold one kind of
+   * context, so falling back after a failed WebGL2 start needs a new canvas;
+   * `mount()` takes care of that.
+   */
+  constructor(private readonly canvas: HTMLCanvasElement, options: { renderer?: RendererKind } = {}) {
+    const atlasSize = (window.devicePixelRatio || 1) > 1 ? 4096 : 2048;
+    if (options.renderer === "canvas2d") {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("thoth-flow: neither WebGL2 nor Canvas 2D is available");
+      this.renderer = "canvas2d";
+      this.atlas = new Atlas(atlasSize);
+      this.batch = new CanvasBatch(ctx);
+    } else {
+      const gl = canvas.getContext("webgl2", { antialias: false, alpha: true, premultipliedAlpha: true, depth: false, stencil: false });
+      if (!gl) throw new WebGL2UnavailableError();
+      this.renderer = "webgl2";
+      this.gl = gl;
+      const maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+      this.atlas = new Atlas(Math.min(maxTexture, atlasSize));
+      try {
+        this.batch = new Batch(gl, this.atlas.size);
+      } catch (error) {
+        // Shader compile or link failure: the GPU path is unusable on this device.
+        throw new WebGL2UnavailableError(error instanceof Error ? error.message : String(error));
+      }
+    }
+
+    this.stats = { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: this.renderer };
 
     canvas.addEventListener("pointerdown", this.onPointerDown);
     canvas.addEventListener("pointermove", this.onPointerMove);
@@ -315,6 +352,7 @@ export class Engine {
 
   /** Drops every cached display list and measurement (theme or font change). */
   invalidate(): void {
+    this.layoutStamp++;
     this.version++;
     this.edgeCache.clear();
     this.rebuildIndex();
@@ -326,7 +364,7 @@ export class Engine {
     this.nodes = nodes;
     // New data supersedes temporary positions, unless a gesture is still producing them.
     const mode = this.press?.mode;
-    if (mode !== "drag" && mode !== "resize") this.overrides.clear();
+    if (mode !== "drag" && mode !== "resize") this.clearOverrides();
     this.rebuildIndex();
     if (this.options.selectionMode === "props") {
       this.selNodes.clear();
@@ -436,6 +474,7 @@ export class Engine {
   }
 
   private rebuildIndex(): void {
+    this.layoutStamp++;
     const nodes = this.nodes;
     const n = nodes.length;
     if (this.bx.length < n) {
@@ -680,7 +719,50 @@ export class Engine {
       if (!keep?.has(id) && id !== resizing) this.overrides.delete(id);
     }
     if (positions) for (const [id, p] of positions) this.overrides.set(id, { x: p.x, y: p.y });
+    this.layoutStamp++;
     this.requestRender();
+  }
+
+  // ------------------------------------------------------------ overlays
+
+  /**
+   * A number that changes whenever node positions or sizes may have changed.
+   * While a drag or resize is in progress it changes on every call, because the
+   * moved nodes are only held as temporary overrides.
+   */
+  private clearOverrides(): void {
+    if (this.overrides.size === 0) return;
+    this.overrides.clear();
+    this.layoutStamp++;
+  }
+
+  layoutRevision(): number {
+    if (this.overrides.size > 0) this.layoutStamp++;
+    return this.layoutStamp;
+  }
+
+  /** Bounding box of every node in flow units, or null when there are none. */
+  getBounds(): { x: number; y: number; width: number; height: number } | null {
+    return this.boundsOf();
+  }
+
+  /**
+   * Calls `visit` for every node with its current rectangle (flow units, overrides
+   * applied) and the flat colour its renderer uses when zoomed far out
+   * (`lodColor`), or null when the renderer has none.
+   */
+  forEachNodeRect(visit: (node: FlowNode, x: number, y: number, w: number, h: number, color: RGBA | null, selected: boolean) => void): void {
+    for (let i = 0; i < this.nodes.length; i++) {
+      const node = this.nodes[i] as FlowNode;
+      const selected = this.selNodes.has(node.id);
+      const color = this.rendererOf(node)?.lodColor?.(node, { selected, dragging: false }) ?? null;
+      visit(node, this.nodeX(i), this.nodeY(i), this.nodeW(i), this.nodeH(i), color, selected);
+    }
+  }
+
+  /** Size of the canvas in CSS pixels. */
+  getSize(): { width: number; height: number } {
+    return { width: this.cssWidth, height: this.cssHeight };
   }
 
   // ------------------------------------------------------------- picking
@@ -1043,7 +1125,7 @@ export class Engine {
     const press = this.press;
     if (!press) return;
     this.press = null;
-    if (press.mode === "drag" || press.mode === "resize") this.overrides.clear();
+    if (press.mode === "drag" || press.mode === "resize") this.clearOverrides();
     this.canvas.style.cursor = "";
     this.requestRender();
   }
@@ -1067,7 +1149,7 @@ export class Engine {
       const primary = this.nodeIndex.get(press.drag.primary);
       if (primary !== undefined) this.callbacks.onNodeDragStop?.(event, this.liveNode(primary), moved);
       if (cancelled) {
-        this.overrides.clear();
+        this.clearOverrides();
         return;
       }
       const changes: NodeChange[] = moved.map((node) => ({ id: node.id, type: "position", position: { ...node.position }, dragging: false }));
@@ -1077,7 +1159,7 @@ export class Engine {
     if (press.mode === "resize" && press.resize) {
       const o = this.overrides.get(press.resize.id);
       if (!o || cancelled) {
-        this.overrides.clear();
+        this.clearOverrides();
         return;
       }
       this.callbacks.onNodesChange?.([
@@ -1229,6 +1311,7 @@ export class Engine {
   };
 
   private onContextRestored = (): void => {
+    if (!this.gl) return;
     this.batch = new Batch(this.gl, this.atlas.size);
     this.atlas.reset();
     this.contextLost = false;
@@ -1761,10 +1844,7 @@ export class Engine {
       return;
     }
 
-    const gl = this.gl;
-    gl.bindTexture(gl.TEXTURE_2D, this.batch.texture);
-    this.atlas.upload(gl);
-    this.batch.flush(this.deviceWidth, this.deviceHeight);
+    this.batch.present(this.atlas, this.deviceWidth, this.deviceHeight);
     if (this.exporting) return;
 
     if (this.atlas.rasterised >= RASTER_BUDGET || this.animating) this.requestRender();
@@ -1776,6 +1856,7 @@ export class Engine {
       visibleEdges: this.visibleEdges.length,
       totalNodes: this.nodes.length,
       totalEdges: this.edges.length,
+      renderer: this.renderer,
     };
     this.callbacks.onFrame?.(this.viewport, this.stats);
   }
@@ -1816,7 +1897,7 @@ export class Engine {
         ctx.fillStyle = options.backgroundColor;
         ctx.fillRect(0, 0, output.width, output.height);
       }
-      // Must happen in the same task as the draw: the GL buffer is not preserved.
+      // Must happen in the same task as the draw: the GL buffer is not preserved (Canvas 2D keeps it anyway).
       ctx.drawImage(this.canvas, 0, 0);
     } finally {
       Object.assign(this, saved);
@@ -1880,7 +1961,13 @@ export class Engine {
     );
   }
 
-  destroy(): void {
+  /**
+   * Stops drawing and removes listeners. Pass `releaseContext` when the canvas
+   * is being thrown away, to hand its GPU context back immediately instead of
+   * waiting for garbage collection; browsers only allow a limited number of
+   * live WebGL contexts.
+   */
+  destroy(options: { releaseContext?: boolean } = {}): void {
     this.destroyed = true;
     cancelAnimationFrame(this.raf);
     cancelAnimationFrame(this.animation);
@@ -1897,7 +1984,8 @@ export class Engine {
     canvas.removeEventListener("webglcontextlost", this.onContextLost);
     canvas.removeEventListener("webglcontextrestored", this.onContextRestored);
     document.fonts?.removeEventListener?.("loadingdone", this.onFontsLoaded);
-    // The GL context is released with the canvas element. Forcing loseContext()
-    // here would break React StrictMode, which mounts effects twice on one canvas.
+    // By default the GL context goes with the canvas element: forcing loseContext() on a
+    // canvas the caller keeps (React StrictMode mounts twice on one canvas) would break it.
+    if (options.releaseContext) this.gl?.getExtension("WEBGL_lose_context")?.loseContext();
   }
 }

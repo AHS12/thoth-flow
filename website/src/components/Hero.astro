@@ -34,7 +34,7 @@ const { title = data.title, tagline, actions = [] } = hero || {}
             ))}
           </div>
         )}
-        <code class="install">npm install thoth-flow</code>
+        <a class="install" href="https://www.npmjs.com/package/thoth-flow" rel="noopener" title="thoth-flow on npm"><code>npm install thoth-flow</code></a>
       </div>
     </div>
   )
@@ -106,6 +106,18 @@ const { title = data.title, tagline, actions = [] } = hero || {}
     color: var(--sl-color-gray-2);
     font-size: var(--sl-text-sm);
   }
+  .install {
+    text-decoration: none;
+  }
+  .install:hover {
+    border-color: var(--sl-color-accent);
+    color: var(--sl-color-white);
+  }
+  .install code {
+    background: none;
+    padding: 0;
+    color: inherit;
+  }
   .install::before {
     content: '$ ';
     color: var(--sl-color-gray-3);
@@ -114,7 +126,7 @@ const { title = data.title, tagline, actions = [] } = hero || {}
     .hero {
       grid-template-columns: 6fr 6fr;
       gap: 3%;
-      padding-block: clamp(2.5rem, calc(1rem + 6vmin), 6rem);
+      padding-block: clamp(0.5rem, calc(2vmin - 0.5rem), 2rem) clamp(0.5rem, 2vmin, 1.5rem);
     }
     .visual {
       order: 2;
