@@ -1,5 +1,7 @@
 ---
-title: API reference
+title: 'API reference: options, callbacks and instance methods'
+sidebar:
+  label: API reference
 description: Options, callbacks and instance methods.
 ---
 

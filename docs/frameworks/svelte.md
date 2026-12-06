@@ -1,5 +1,7 @@
 ---
-title: Svelte
+title: 'Svelte node editor and diagram component'
+sidebar:
+  label: Svelte
 description: "<ThothFlow>, <ViewportPortal> and useThothFlow() for Svelte 5."
 ---
 

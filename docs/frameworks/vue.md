@@ -1,5 +1,7 @@
 ---
-title: Vue
+title: 'Vue node editor and diagram component'
+sidebar:
+  label: Vue
 description: "<ThothFlow>, <ViewportPortal> and useThothFlow() for Vue 3."
 ---
 
@@ -19,7 +21,7 @@ Options are props (`:nodes`, `:node-types`, `:fit-view`, ...). Callbacks are Vue
 | `onViewportChange` | `@viewport-change` |
 | `onInit` / `onError` / `onFrame` | `@init` / `@error` / `@frame` |
 
-Every other callback follows the same rule.
+Every other callback follows the same rule, except `onBeforeDelete`: it answers (cancel, confirm or narrow a delete), so it is a function prop, `:on-before-delete="checkDelete"`, not an event. See [deleting](/concepts/interaction/#deleting).
 
 ## Reactivity
 

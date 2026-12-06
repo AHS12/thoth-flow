@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  A GPU-rendered node and edge canvas with an <a href="https://xyflow.com">XY Flow</a>-shaped API,<br>
+  A GPU-rendered node editor and diagram canvas with a <a href="https://reactflow.dev">React Flow</a> (XY Flow)-shaped API,<br>
   for React, Vue, Svelte and plain JavaScript.
 </p>
 
@@ -25,7 +25,9 @@
   <a href="https://thoth-flow.ahs12.xyz/getting-started/quick-start/"><b>Quick start</b></a>
 </p>
 
-Nodes are drawn with WebGL2 from cached display lists instead of one DOM element per node, so diagrams with thousands of rich nodes stay smooth. Text is rasterised by the browser's own font engine at device resolution, so it looks like the HTML it replaces.
+Nodes are drawn with WebGL2 from cached display lists instead of one DOM element per node, so diagrams with thousands of rich nodes stay smooth: a fast alternative to React Flow for large flowcharts, workflow editors, database schemas, org charts and mind maps. Text is rasterised by the browser's own font engine at device resolution, so it looks like the HTML it replaces.
+
+Coming from React Flow? Your nodes, edges and `applyNodeChanges` handlers carry over: see [Coming from React Flow](https://thoth-flow.ahs12.xyz/getting-started/from-react-flow/).
 
 > Status: pre-release (0.x). The API follows XY Flow and may still change before 1.0.
 
@@ -36,7 +38,9 @@ Nodes are drawn with WebGL2 from cached display lists instead of one DOM element
 - **Crisp text:** rasterised by the browser's own font engine at device resolution.
 - **XY Flow-shaped API:** the same node, edge and change shapes, prop names and helpers (`applyNodeChanges`, `addEdge`, ...).
 - **Every framework from one package:** React, Vue, Svelte, a `<thoth-flow>` web component, and plain JavaScript.
-- **Minimap:** one option, off by default. Click, drag or wheel on it to move around.
+- **Edges:** smooth step, step, straight and bezier paths, arrowheads, and labels, all drawn on the canvas.
+- **Editing built in:** auto-pan near the edge while dragging, Delete key with `onBeforeDelete` to confirm or cancel, configurable modifier keys, trackpad panning, drag handles, partial box selection.
+- **Minimap and controls:** one option each, off by default.
 - **PNG and SVG export** of the whole diagram.
 
 ## Used by
@@ -48,7 +52,7 @@ Nodes are drawn with WebGL2 from cached display lists instead of one DOM element
     </td>
     <td>
       <a href="https://github.com/AHS12/thoth-blueprint"><b>ThothBlueprint</b></a>: the offline-first database diagram editor Thoth Flow was built for.
-      Diagrams with more than 50 tables switch to Thoth Flow automatically, and 5,000-table schemas pan and zoom smoothly.
+      Every diagram is drawn with Thoth Flow, and 5,000-table schemas pan and zoom smoothly.
     </td>
   </tr>
 </table>

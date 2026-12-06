@@ -9,6 +9,18 @@ import starlight from '@astrojs/starlight'
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const repoUrl = 'https://github.com/AHS12/thoth-flow'
 const siteUrl = process.env.DOCS_SITE_URL || 'https://thoth-flow.ahs12.xyz'
+const ogImage = `${siteUrl}/og.png`
+const description =
+  'GPU-rendered node editor and diagram canvas with a React Flow (XY Flow)-shaped API. Thousands of nodes on WebGL2, with a Canvas 2D fallback, for React, Vue, Svelte and plain JavaScript.'
+
+// Structured data for search engines: the site itself, on every page.
+const websiteJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'WebSite',
+  name: 'Thoth Flow',
+  url: `${siteUrl}/`,
+  description,
+}
 
 export default defineConfig({
   site: siteUrl,
@@ -29,7 +41,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'Thoth Flow',
-      description: 'GPU-rendered node and edge canvas with an XY Flow-shaped API, for React, Vue, Svelte and plain JavaScript.',
+      description,
       logo: { src: './src/assets/logo.svg', alt: 'Thoth Flow' },
       favicon: '/favicon.svg',
       customCss: ['./src/styles/theme.css'],
@@ -48,11 +60,18 @@ export default defineConfig({
         { tag: 'meta', attrs: { name: 'thoth-flow-version', content: pkg.version } },
         { tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' } },
         { tag: 'meta', attrs: { name: 'theme-color', content: '#26205e' } },
+        // Social previews (X, LinkedIn, Slack, Discord, ...): one image for every page.
+        { tag: 'meta', attrs: { property: 'og:image', content: ogImage } },
+        { tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
+        { tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
+        { tag: 'meta', attrs: { property: 'og:image:alt', content: 'Thoth Flow: diagrams with thousands of nodes, drawn on the GPU' } },
+        { tag: 'meta', attrs: { name: 'twitter:image', content: ogImage } },
+        { tag: 'script', attrs: { type: 'application/ld+json' }, content: JSON.stringify(websiteJsonLd) },
       ],
       sidebar: [
         {
           label: 'Start here',
-          items: ['getting-started/introduction', 'getting-started/installation', 'getting-started/quick-start'],
+          items: ['getting-started/introduction', 'getting-started/installation', 'getting-started/quick-start', 'getting-started/from-react-flow'],
         },
         {
           label: 'Concepts',

@@ -1,5 +1,7 @@
 ---
-title: Web component
+title: 'Web component: a diagram canvas for Angular, Solid, Lit and plain HTML'
+sidebar:
+  label: Web component
 description: The <thoth-flow> custom element, for Angular, Solid, Lit and plain HTML.
 ---
 
@@ -9,7 +11,7 @@ import 'thoth-flow/element' // registers <thoth-flow>
 
 ## Options are properties
 
-Set options as JavaScript properties, not attributes (they are arrays, objects and functions):
+Set options as JavaScript properties, not attributes (they are arrays, objects and functions). `onBeforeDelete` is a property too, not an event, because it returns an answer; see [deleting](/concepts/interaction/#deleting):
 
 ```ts
 const flow = document.querySelector('thoth-flow')!

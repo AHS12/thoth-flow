@@ -1,5 +1,7 @@
 ---
-title: Installation
+title: 'Install Thoth Flow and check browser support'
+sidebar:
+  label: Installation
 description: Install Thoth Flow and check browser support.
 ---
 

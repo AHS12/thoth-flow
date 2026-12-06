@@ -1,5 +1,7 @@
 ---
-title: React
+title: 'React node editor and diagram component'
+sidebar:
+  label: React
 description: "<ThothFlow>, <ViewportPortal> and useThothFlow() for React 18 and 19."
 ---
 

@@ -1,5 +1,7 @@
 ---
-title: Playground
+title: 'Playground: 10,000-node diagrams on the GPU'
+sidebar:
+  label: Playground
 description: Four kinds of diagram, from a handful of nodes to 10,000.
 tableOfContents: false
 ---
@@ -8,8 +10,10 @@ import LiveDemo from '@components/LiveDemo.astro'
 
 Pick a diagram type and a size, then pan (drag the background), zoom (wheel), drag nodes or Shift-drag to select. The numbers show how many nodes are on screen and how long the last frame took. Each type is a different node renderer over the same engine; switch the site theme and the canvas follows.
 
+The **Edges** row switches the path shape (smooth step, step, straight, bezier) and turns [labels, arrowheads](/concepts/edges/) and the [controls panel](/concepts/controls/) on. Select a node or edge and press Delete to remove it; drag a node to the edge of the canvas and the view follows.
+
 The **Renderer** row compares the GPU with the [Canvas 2D fallback](/concepts/gpu-fallback/). "No GPU (simulated)" starts the canvas as if WebGL did not exist, so you see the automatic fallback exactly as a device without a GPU would.
 
-<LiveDemo scene="workflow" sizes renderers minimap tall />
+<LiveDemo scene="workflow" sizes renderers minimap features tall />
 
 Frame times depend on your GPU. Devices without WebGL2 draw with the [Canvas 2D fallback](/concepts/gpu-fallback/) instead. The **Minimap** button turns the [minimap](/concepts/minimap/) on and off: click or drag on it to move the view, wheel over it to zoom.

@@ -1,5 +1,7 @@
 ---
-title: Differences from XY Flow
+title: 'Differences from React Flow (XY Flow)'
+sidebar:
+  label: Differences from XY Flow
 description: What works the same, what is deliberately different, and what is not there yet.
 ---
 

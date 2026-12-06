@@ -1,5 +1,16 @@
 # thoth-flow
 
+## 0.3.1
+
+- Fix: the Delete key no longer removes nodes or edges that are selected but hidden (`hidden: true`, or an edge
+  of a hidden node). `deleteElements()` still deletes exactly what it is given.
+- Docs: new "Coming from React Flow" guide; the playground gains switches for edge path shapes, labels,
+  arrowheads and the controls panel; README and home page list the 0.3.0 features; the Vue and web component
+  pages note that `onBeforeDelete` is a prop / property, not an event.
+- Search and sharing: descriptive page titles, a social preview image, structured data, `robots.txt` with the
+  sitemap, `llms.txt`, and more npm keywords.
+- Tests for the edge path geometry.
+
 ## 0.3.0
 
 Everything below is opt-in or keeps 0.2.0's behaviour, except auto-pan and the Delete key, which are on by

@@ -13,9 +13,11 @@ interface Props {
   renderers?: boolean
   /** Show the minimap, with a button to hide it. */
   minimap?: boolean
+  /** Offer switches for edge path shapes, labels, arrowheads and the controls panel. */
+  features?: boolean
   tall?: boolean
 }
-const { scene = 'workflow', sizes = false, renderers = false, minimap = false, tall = false } = Astro.props
+const { scene = 'workflow', sizes = false, renderers = false, minimap = false, features = false, tall = false } = Astro.props
 ---
 
 <figure
@@ -24,6 +26,7 @@ const { scene = 'workflow', sizes = false, renderers = false, minimap = false, t
   data-sizes={sizes ? '' : undefined}
   data-renderers={renderers ? '' : undefined}
   data-minimap={minimap ? '' : undefined}
+  data-features={features ? '' : undefined}
 >
   <div class="tf-demo__bar">
     <div class="tf-demo__tabs" role="tablist" aria-label="Diagram type"></div>
@@ -35,6 +38,11 @@ const { scene = 'workflow', sizes = false, renderers = false, minimap = false, t
     <div class="tf-demo__renderers" role="group" aria-label="Renderer"></div>
     <button type="button" class="tf-demo__toggle" hidden>Minimap</button>
   </div>
+  <div class="tf-demo__bar tf-demo__bar--renderer tf-demo__bar--features" hidden>
+    <span class="tf-demo__label">Edges</span>
+    <div class="tf-demo__paths" role="group" aria-label="Edge path"></div>
+    <div class="tf-demo__switches" role="group" aria-label="Features"></div>
+  </div>
   <div class="tf-demo__canvas"></div>
   <figcaption class="tf-demo__caption"></figcaption>
 </figure>
@@ -42,7 +50,7 @@ const { scene = 'workflow', sizes = false, renderers = false, minimap = false, t
 <script>
   import { addEdge, applyEdgeChanges, applyNodeChanges, mount, type FlowEdge, type FlowHandle, type FlowNode, type Viewport } from 'thoth-flow'
   import { PALETTES, SCENES, sceneById, type ThemeName } from '@examples/shared'
-  import type { MiniMapOptions, RGBA } from 'thoth-flow'
+  import type { ControlsOptions, EdgePathType, EdgeRenderers, MiniMapOptions, RGBA } from 'thoth-flow'
 
   type Mode = 'webgl2' | 'canvas2d' | 'no-gpu'
   const MODES: { id: Mode; label: string }[] = [
@@ -62,6 +70,18 @@ const { scene = 'workflow', sizes = false, renderers = false, minimap = false, t
       maskColor: theme === 'dark' ? 'rgba(0,0,0,0.35)' : 'rgba(100,116,139,0.16)',
       maskStrokeColor: rgba(p.accent, 0.9),
     }
+  }
+
+  const PATHS: { id: EdgePathType; label: string }[] = [
+    { id: 'smoothstep', label: 'Smooth step' },
+    { id: 'step', label: 'Step' },
+    { id: 'straight', label: 'Straight' },
+    { id: 'bezier', label: 'Bezier' },
+  ]
+  const LABELS = ['next', '1 : n', 'calls', 'owns']
+  const controlsLook = (theme: ThemeName): ControlsOptions => {
+    const p = PALETTES[theme]
+    return { backgroundColor: rgba(p.card), color: rgba(p.text) }
   }
 
   const currentTheme = (): ThemeName => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')
@@ -103,6 +123,11 @@ const { scene = 'workflow', sizes = false, renderers = false, minimap = false, t
     const withSizes = host.dataset.sizes !== undefined
     const withRenderers = host.dataset.renderers !== undefined
     const withMinimap = host.dataset.minimap !== undefined
+    const withFeatures = host.dataset.features !== undefined
+    let path: EdgePathType = 'smoothstep'
+    let labels = false
+    let arrows = false
+    let controls = false
     const minimapToggle = host.querySelector<HTMLButtonElement>('.tf-demo__toggle')!
     let showMinimap = withMinimap
 
@@ -117,11 +142,28 @@ const { scene = 'workflow', sizes = false, renderers = false, minimap = false, t
     const look = () => {
       const palette = PALETTES[theme]
       canvas.style.background = palette.canvas
+      const { nodeTypes, edgeTypes } = scene.renderers(theme)
+      // Every edge renderer of the scene draws with the chosen path shape.
+      const shaped = Object.fromEntries(Object.entries(edgeTypes).map(([key, renderer]) => [key, { ...renderer, path }])) as EdgeRenderers
       return {
-        ...scene.renderers(theme),
+        nodeTypes,
+        edgeTypes: withFeatures ? shaped : edgeTypes,
         background: { gap: 20, size: 1.5, color: palette.dots },
         minimap: showMinimap ? minimapLook(theme) : false,
+        controls: controls ? controlsLook(theme) : false,
       }
+    }
+    /** Labels and arrowheads live on the edge data, so they are applied when a scene loads or a switch changes. */
+    const decorate = (list: FlowEdge[]): FlowEdge[] => {
+      if (!withFeatures) return list
+      const p = PALETTES[theme]
+      return list.map((edge, i) => ({
+        ...edge,
+        label: labels ? LABELS[i % LABELS.length] : undefined,
+        labelStyle: { color: p.muted },
+        labelBgStyle: { fill: PALETTES[theme].canvas },
+        markerEnd: arrows ? 'arrowclosed' : undefined,
+      }))
     }
     const showCaption = () => {
       caption.textContent = notice ? `${notice} ${scene.blurb}` : scene.blurb
@@ -164,6 +206,7 @@ const { scene = 'workflow', sizes = false, renderers = false, minimap = false, t
 
     const load = () => {
       ;({ nodes, edges } = scene.build(count))
+      edges = decorate(edges)
       flow.update({ nodes, edges, ...look() })
       showCaption()
       for (const b of tabs.children) b.setAttribute('aria-selected', String((b as HTMLElement).dataset.id === scene.id))
@@ -208,6 +251,42 @@ const { scene = 'workflow', sizes = false, renderers = false, minimap = false, t
     }
     if (!withRenderers) host.querySelector<HTMLElement>('.tf-demo__label')!.hidden = !withRenderers
 
+    if (withFeatures) {
+      host.querySelector<HTMLElement>('.tf-demo__bar--features')!.hidden = false
+      const pathButtons = PATHS.map(({ id, label }) => {
+        const b = button(label, () => {
+          path = id
+          pathButtons.forEach((other) => other.setAttribute('aria-pressed', String(other === b)))
+          flow.update(look())
+        })
+        b.setAttribute('aria-pressed', String(id === path))
+        return b
+      })
+      host.querySelector<HTMLElement>('.tf-demo__paths')!.replaceChildren(...pathButtons)
+      const toggle = (label: string, get: () => boolean, set: (on: boolean) => void) => {
+        const b = button(label, () => {
+          set(!get())
+          b.setAttribute('aria-pressed', String(get()))
+        })
+        b.setAttribute('aria-pressed', String(get()))
+        return b
+      }
+      host.querySelector<HTMLElement>('.tf-demo__switches')!.replaceChildren(
+        toggle('Labels', () => labels, (on) => {
+          labels = on
+          flow.update({ edges: (edges = decorate(edges)) })
+        }),
+        toggle('Arrows', () => arrows, (on) => {
+          arrows = on
+          flow.update({ edges: (edges = decorate(edges)) })
+        }),
+        toggle('Controls', () => controls, (on) => {
+          controls = on
+          flow.update({ controls: on ? controlsLook(theme) : false })
+        }),
+      )
+    }
+
     if (withRenderers) {
       rendererBar.hidden = false
       const buttons = MODES.map(({ id, label }) => {
@@ -234,7 +313,8 @@ const { scene = 'workflow', sizes = false, renderers = false, minimap = false, t
       const next = currentTheme()
       if (next === theme) return
       theme = next
-      flow.update(look())
+      edges = decorate(edges)
+      flow.update({ edges, ...look() })
     }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
   }
 </script>

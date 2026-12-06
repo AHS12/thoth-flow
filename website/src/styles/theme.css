@@ -47,6 +47,8 @@
 }
 .tf-demo__renderers { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .tf-demo__toggle { margin-inline-start: auto; }
+.tf-demo__paths, .tf-demo__switches { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.tf-demo__switches { margin-inline-start: auto; }
 .tf-demo__toggle[hidden], .tf-demo__label[hidden] { display: none; }
 .tf-demo__bar button {
   padding: 0.25rem 0.75rem;

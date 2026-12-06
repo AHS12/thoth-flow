@@ -1,5 +1,7 @@
 ---
-title: Minimap
+title: 'Minimap: an overview of large diagrams'
+sidebar:
+  label: Minimap
 description: A small overview of the whole diagram, with the visible area marked. Off by default.
 ---
 

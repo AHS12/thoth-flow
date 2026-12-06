@@ -727,6 +727,11 @@ export class Engine {
     this.drawEdges = edges.filter((edge) => edge.hidden !== true && !this.isHiddenNode(edge.source) && !this.isHiddenNode(edge.target));
   }
 
+  private isVisibleEdge(id: string): boolean {
+    const edge = this.edgeById.get(id);
+    return edge !== undefined && edge.hidden !== true && !this.isHiddenNode(edge.source) && !this.isHiddenNode(edge.target);
+  }
+
   private isHiddenNode(id: string): boolean {
     if (this.hiddenCount === 0) return false;
     const i = this.nodeIndex.get(id);
@@ -1737,8 +1742,12 @@ export class Engine {
       event.preventDefault();
     }
     if (!event.repeat && isKey(this.options.deleteKeyCode, event) && (this.selNodes.size > 0 || this.selEdges.size > 0)) {
+      // Only what the user can see: a node selected and then hidden must not vanish from the data unseen.
+      const nodes = [...this.selNodes].filter((id) => !this.isHiddenNode(id)).map((id) => ({ id }));
+      const edges = [...this.selEdges].filter((id) => this.isVisibleEdge(id)).map((id) => ({ id }));
+      if (nodes.length === 0 && edges.length === 0) return;
       event.preventDefault();
-      void this.deleteElements({ nodes: [...this.selNodes].map((id) => ({ id })), edges: [...this.selEdges].map((id) => ({ id })) });
+      void this.deleteElements({ nodes, edges });
     }
   };
 

@@ -1,7 +1,18 @@
 ---
 title: Thoth Flow
-description: A GPU-rendered node and edge canvas with an XY Flow-shaped API, for React, Vue, Svelte and plain JavaScript.
+description: Thoth Flow is a GPU-rendered node editor and diagram canvas with a React Flow (XY Flow)-shaped API. Thousands of nodes on WebGL2, for React, Vue, Svelte and plain JavaScript.
 template: splash
+head:
+  - tag: title
+    content: 'Thoth Flow: GPU node editor and diagram library for React, Vue and Svelte'
+  - tag: meta
+    attrs:
+      property: og:type
+      content: website
+  - tag: script
+    attrs:
+      type: application/ld+json
+    content: '{"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "Thoth Flow", "description": "GPU-rendered node editor and diagram canvas with a React Flow (XY Flow)-shaped API, for React, Vue, Svelte and plain JavaScript.", "url": "https://thoth-flow.ahs12.xyz/", "codeRepository": "https://github.com/AHS12/thoth-flow", "programmingLanguage": "TypeScript", "runtimePlatform": "Web browser", "license": "https://opensource.org/licenses/MIT", "author": {"@type": "Person", "name": "Azizul Hakim"}, "keywords": "node editor, diagram library, React Flow alternative, WebGL, graph visualization, flowchart, workflow editor", "sameAs": ["https://www.npmjs.com/package/thoth-flow", "https://github.com/AHS12/thoth-flow"]}'
 hero:
   title: 'Diagrams with <span class="accent">thousands</span> of nodes, drawn on the GPU'
   tagline: 'Workflows, schemas, org charts, mind maps: anything made of nodes and edges. The API you know from XY Flow, rendered with WebGL2, with an automatic Canvas 2D fallback when there is no GPU. One package for React, Vue, Svelte and plain JavaScript.'
@@ -49,8 +60,14 @@ import { Card, CardGrid, LinkCard, Steps, Tabs, TabItem } from '@astrojs/starlig
     <Card title="XY Flow-shaped" icon="puzzle">
       Same node, edge, change and connection shapes and the same prop and event names, down to `applyNodeChanges`.
     </Card>
-    <Card title="Minimap built in" icon="seti:image">
-      One option, `minimap`, adds an overview of the whole diagram that you can click, drag and zoom. Off by default.
+    <Card title="Editing built in" icon="pencil">
+      Auto-pan near the edge while dragging, the Delete key with a hook to confirm or cancel, trackpad panning, drag handles and configurable keys.
+    </Card>
+    <Card title="Edges with labels and arrows" icon="random">
+      Smooth step, step, straight and bezier paths, arrowheads and text labels, drawn on the GPU with everything else.
+    </Card>
+    <Card title="Minimap and controls" icon="seti:image">
+      One option each adds an overview you can click, drag and zoom, and zoom, fit and lock buttons. Off by default.
     </Card>
     <Card title="Export built in" icon="document">
       `toPng()` and `toSvg()` export the whole diagram, not just what is on screen, from the same drawing the canvas uses.
@@ -135,6 +152,7 @@ import { Card, CardGrid, LinkCard, Steps, Tabs, TabItem } from '@astrojs/starlig
     <LinkCard title="Introduction" description="What Thoth Flow is, and when to choose it over XY Flow." href="/getting-started/introduction/" />
     <LinkCard title="Quick start" description="A canvas on the page in React, Vue, Svelte or plain JavaScript." href="/getting-started/quick-start/" />
     <LinkCard title="Node renderers" description="Draw your own node types with the painter API." href="/concepts/node-renderers/" />
-    <LinkCard title="Differences from XY Flow" description="What is the same, what is different, what is not there yet." href="/reference/xy-flow-differences/" />
+    <LinkCard title="Coming from React Flow" description="Keep your nodes, edges and handlers; draw them on the GPU." href="/getting-started/from-react-flow/" />
+    <LinkCard title="Differences from React Flow" description="What is the same, what is different, what is not there yet." href="/reference/xy-flow-differences/" />
   </CardGrid>
 </Section>

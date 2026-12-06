@@ -1,5 +1,7 @@
 ---
-title: Controls
+title: 'Controls: zoom, fit view and lock buttons'
+sidebar:
+  label: Controls
 description: Zoom in, zoom out, fit view and lock buttons in a corner. Off by default.
 ---
 
