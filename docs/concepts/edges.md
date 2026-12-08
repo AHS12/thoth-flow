@@ -1,6 +1,6 @@
 ---
 title: Edge paths, arrowheads and labels
-description: Bezier, straight and step paths, arrowheads at either end, text labels, and hidden edges.
+description: Bezier, straight and step paths, dashed lines, arrowheads at either end, text labels, and hidden edges.
 ---
 
 Everything on this page is set on the edge data or on an edge renderer, and costs nothing for edges that do not use it.
@@ -30,6 +30,22 @@ Or set an edge's `type` to a shape name. When `edgeTypes` has no renderer of tha
 Smooth step stays the default because it is the cheapest curve to draw. A bezier edge is drawn as more line segments than a smooth step one when zoomed in; zoomed out, segments shorter than about a pixel are merged, so the cost there is close to smooth step.
 
 The geometry functions are exported for your own renderers and exports: `smoothStepGeometry`, `stepGeometry`, `straightGeometry`, `bezierGeometry`, `simpleBezierGeometry` and `edgePathGeometry(type, input)`.
+
+## Dashed lines
+
+`strokeDasharray` in an edge renderer's style draws the line dashed, like an SVG edge with `stroke-dasharray` in XY Flow: `[dash, gap]` in flow units, so the pattern scales with zoom.
+
+```ts
+const edgeTypes = {
+  reference: {
+    style: (edge, { selected }) => ({ color: selected ? accent : grey, width: 1.5, strokeDasharray: [6, 4] }),
+  },
+}
+```
+
+The pattern is static. It costs the same as a solid line, never keeps the canvas redrawing, and appears in `toPng()` and `toSvg()`. When the whole period is under about three device pixels (far zoomed out) the line is drawn solid at the pattern's average opacity, as the dashes would only flicker. Arrowheads stay solid, as in SVG.
+
+`style().dash` is something else: dashes that march along the line every frame (an animated edge). Both can be used together, for example a dashed reference whose selection is shown by marching dashes on top.
 
 ## Arrowheads
 

@@ -171,15 +171,15 @@ export interface EngineCallbacks {
   onEdgesChange?: ((changes: EdgeChange[]) => void) | undefined;
   onSelectionChange?: ((selection: SelectionParams) => void) | undefined;
   onConnect?: ((connection: Connection) => void) | undefined;
-  onNodeClick?: ((event: MouseEvent, node: FlowNode) => void) | undefined;
-  onNodeDoubleClick?: ((event: MouseEvent, node: FlowNode) => void) | undefined;
+  onNodeClick?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
+  onNodeDoubleClick?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
   onNodeDragStart?: ((event: MouseEvent, node: FlowNode, nodes: FlowNode[]) => void) | undefined;
   onNodeDrag?: ((event: MouseEvent, node: FlowNode, nodes: FlowNode[]) => void) | undefined;
   onNodeDragStop?: ((event: MouseEvent, node: FlowNode, nodes: FlowNode[]) => void) | undefined;
   onNodeMouseEnter?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
   onNodeMouseMove?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
   onNodeMouseLeave?: ((event: MouseEvent, node: FlowNode) => void) | undefined;
-  onNodeContextMenu?: ((event: MouseEvent, node: FlowNode) => void) | undefined;
+  onNodeContextMenu?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
   onEdgeClick?: ((event: MouseEvent, edge: FlowEdge) => void) | undefined;
   onEdgeMouseEnter?: ((event: MouseEvent, edge: FlowEdge) => void) | undefined;
   onEdgeMouseLeave?: ((event: MouseEvent, edge: FlowEdge) => void) | undefined;
@@ -1616,8 +1616,10 @@ export class Engine {
       }
     }
     if (node) {
-      this.callbacks.onNodeClick?.(event, node);
-      if (isDouble) this.callbacks.onNodeDoubleClick?.(event, node);
+      // Where the press landed, so a tap without a prior hover still names the region.
+      const info = this.hoverInfo(press.nodeIndex, press.startFlow);
+      this.callbacks.onNodeClick?.(event, node, info);
+      if (isDouble) this.callbacks.onNodeDoubleClick?.(event, node, info);
     } else if (edge) {
       this.callbacks.onEdgeClick?.(event, edge);
     } else {
@@ -1765,8 +1767,9 @@ export class Engine {
   /** The native event is left alone so a host menu can open on it. */
   private onContextMenu = (event: MouseEvent): void => {
     const p = this.local(event);
-    const hit = this.pick(this.localToFlow(p.x, p.y));
-    if (hit.nodeIndex >= 0) this.callbacks.onNodeContextMenu?.(event, this.nodes[hit.nodeIndex] as FlowNode);
+    const flow = this.localToFlow(p.x, p.y);
+    const hit = this.pick(flow);
+    if (hit.nodeIndex >= 0) this.callbacks.onNodeContextMenu?.(event, this.nodes[hit.nodeIndex] as FlowNode, this.hoverInfo(hit.nodeIndex, flow));
     else if (hit.edge) this.callbacks.onEdgeContextMenu?.(event, hit.edge);
     else this.callbacks.onPaneContextMenu?.(event);
   };
@@ -1924,7 +1927,8 @@ export class Engine {
           this.emitRect(ox + c.x, oy + c.y - bar / 2, c.width, bar, faded, faded, 0, [radius, radius, radius, radius], 0);
           continue;
         }
-        const entry = this.atlas.text(c.str, c.font, this.textScale, budget, c.color, c.bg);
+        // Subpixel (LCD) text only lines up with an unrotated screen; turned nodes use the greyscale mask.
+        const entry = this.atlas.text(c.str, c.font, this.textScale, budget, c.color, this.rotSin !== 0 || this.rotCos !== 1 ? undefined : c.bg);
         if (!entry) continue;
         const ratio = s / entry.scale;
         const metrics = fontMetrics(c.font);
@@ -2119,12 +2123,26 @@ export class Engine {
     return renderer ? renderer.style(edge, { selected: this.selEdges.has(edge.id) }) : { color: [0.6, 0.6, 0.65, 1], width: 1 };
   }
 
-  private emitPolyline(pts: Float32Array, color: RGBA, widthFlow: number): void {
+  private emitPolyline(pts: Float32Array, color: RGBA, widthFlow: number, dasharray?: readonly [number, number]): void {
     const s = this.s;
     const width = widthFlow * s;
     const half = Math.max(width, 1) / 2;
     // Thinner than a pixel: keep one pixel and fade by coverage, as an SVG stroke would.
-    const alpha = Math.max(0.06, Math.min(1, width));
+    let alpha = Math.max(0.06, Math.min(1, width));
+    // Static dashes (SVG stroke-dasharray). Once a period is under ~3 device pixels the
+    // pattern is only noise, so draw it solid at the dash's average coverage instead.
+    let dashLength = 0;
+    let period = 0;
+    if (dasharray && dasharray[0] > 0 && dasharray[1] > 0) {
+      const flowPeriod = dasharray[0] + dasharray[1];
+      if (flowPeriod * s >= 3) {
+        dashLength = dasharray[0] * s;
+        period = flowPeriod * s;
+      } else {
+        alpha *= dasharray[0] / flowPeriod;
+      }
+    }
+    let travelled = 0;
     const last = pts.length - 2;
     let ax = (pts[0] as number) * s + this.tx;
     let ay = (pts[1] as number) * s + this.ty;
@@ -2137,12 +2155,23 @@ export class Engine {
       const fromY = ay;
       ax = bx;
       ay = by;
+      const start = travelled;
+      if (period > 0) travelled += Math.hypot(bx - fromX, by - fromY);
       const x0 = Math.min(fromX, bx);
       const x1 = Math.max(fromX, bx);
       const y0 = Math.min(fromY, by);
       const y1 = Math.max(fromY, by);
       if (x1 < -half || y1 < -half || x0 > this.deviceWidth + half || y0 > this.deviceHeight + half) continue;
-      this.emitQuad(MODE_LINE, x0, y0, x1, y1, color, alpha, fromX, fromY, bx, by, half, half + 1);
+      if (period > 0) {
+        const o = this.emitQuad(MODE_DASH, x0, y0, x1, y1, color, alpha, fromX, fromY, bx, by, half, half + 1);
+        const data = this.batch.data;
+        data[o + 8] = dashLength;
+        data[o + 9] = period;
+        data[o + 10] = 0;
+        data[o + 19] = start;
+      } else {
+        this.emitQuad(MODE_LINE, x0, y0, x1, y1, color, alpha, fromX, fromY, bx, by, half, half + 1);
+      }
     }
   }
 
@@ -2151,7 +2180,7 @@ export class Engine {
     for (const entry of this.visibleEdges) {
       const style = this.edgeStyle(entry.edge);
       const pts = entry.geometry.points;
-      this.emitPolyline(pts, style.color, style.width);
+      this.emitPolyline(pts, style.color, style.width, style.strokeDasharray);
       if (entry.markers) this.emitMarkers(entry.markers, style);
 
       const dash = style.dash;
@@ -2498,7 +2527,7 @@ export class Engine {
       const entry = this.entryFor(edge);
       if (!entry) continue;
       const style = this.edgeStyle(edge);
-      lines += polylineToSvg(entry.geometry.points, style.color, style.width);
+      lines += polylineToSvg(entry.geometry.points, style.color, style.width, style.strokeDasharray);
       for (const m of entry.markers ?? []) {
         const color = m.color ?? style.color;
         lines += m.closed

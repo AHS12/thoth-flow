@@ -46,7 +46,12 @@ const renderers = perTheme((t) => {
     handle: (node, _id, kind) =>
       kind === "source" ? { x: WIDTH, y: heightOf(node) / 2, side: "right" } : { x: 0, y: heightOf(node) / 2, side: "left" },
     // Names the header so a host can make it the only drag handle (`node.dragHandle = "header"`).
-    hitRegion: (_node, _x, y) => (y < HEADER ? "header" : "body"),
+    // Rows answer as `column:<name>`, so click and context-menu handlers know which row was hit.
+    hitRegion: (node, _x, y) => {
+      if (y < HEADER) return "header";
+      const row = node.data.rows[Math.floor((y - HEADER) / ROW)];
+      return row ? `column:${row.name}` : "body";
+    },
     connectionHandles(node): HandleDef[] {
       const y = heightOf(node) / 2;
       return [
@@ -61,6 +66,14 @@ const renderers = perTheme((t) => {
       default: {
         style: (_edge: FlowEdge, state: { selected: boolean }) =>
           state.selected ? { color: t.edgeSelected, width: 2 } : { color: t.edge, width: 1.5 },
+        borderRadius: 8,
+      },
+      // Loose references (a document id stored without a foreign key): a static dashed line.
+      reference: {
+        style: (_edge: FlowEdge, state: { selected: boolean }) =>
+          state.selected
+            ? { color: t.edgeSelected, width: 2, strokeDasharray: [6, 4] as const }
+            : { color: t.edge, width: 1.5, strokeDasharray: [6, 4] as const },
         borderRadius: 8,
       },
     },
@@ -92,7 +105,7 @@ export function createSchema(count: number): { nodes: CardNode[]; edges: FlowEdg
       data: { title: `${NAMES[i % NAMES.length]}_${i}`, color: COLORS[i % COLORS.length] ?? "#2563eb", rows },
     });
     if (i > 0 && i % columns !== 0) edges.push({ id: `e${i}-a`, source: `n${i - 1}`, target: `n${i}` });
-    if (i >= columns && rand() < 0.5) edges.push({ id: `e${i}-b`, source: `n${i - columns}`, target: `n${i}` });
+    if (i >= columns && rand() < 0.5) edges.push({ id: `e${i}-b`, type: "reference", source: `n${i - columns}`, target: `n${i}` });
   }
   return { nodes, edges };
 }

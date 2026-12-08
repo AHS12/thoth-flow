@@ -50,6 +50,8 @@ Accepted by `mount()`, `<ThothFlow>` in every framework, and `<thoth-flow>`.
 
 Same names and arguments as XY Flow: `onNodesChange`, `onEdgesChange`, `onSelectionChange`, `onConnect`, `onNodeClick`, `onNodeDoubleClick`, `onNodeDragStart`, `onNodeDrag`, `onNodeDragStop`, `onNodeMouseEnter`, `onNodeMouseMove`, `onNodeMouseLeave`, `onNodeContextMenu`, `onEdgeClick`, `onEdgeMouseEnter`, `onEdgeMouseLeave`, `onEdgeContextMenu`, `onPaneClick`, `onPaneContextMenu`, `onPaneMouseMove`, `onViewportChange`, `onInit`, `onBeforeDelete`, `onNodesDelete`, `onEdgesDelete`, `onDelete`. See [deleting](/concepts/interaction/#deleting).
 
+`onNodeClick`, `onNodeDoubleClick`, `onNodeContextMenu`, `onNodeMouseEnter` and `onNodeMouseMove` also get a third argument, `{ x, y, region }`: where on the node the pointer is, and the renderer's `hitRegion` name for it. See [which part of a node was clicked](/concepts/interaction/#which-part-of-a-node-was-clicked).
+
 Thoth Flow adds:
 
 | Callback | Called |

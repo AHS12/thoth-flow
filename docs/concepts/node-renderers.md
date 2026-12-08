@@ -54,7 +54,7 @@ Pass `background` (the solid colour behind the text) whenever the text sits on a
 | `version(node)` | Anything else the drawing depends on; a change redraws the node |
 | `resize(node, state)` | Return a spec to make a selected node resizable |
 | `rotation(node)` | Rotation in degrees about the node's centre |
-| `hitRegion(node, x, y)` | Names the part under the pointer, passed to the hover callbacks |
+| `hitRegion(node, x, y)` | Names the part under the pointer, passed to the hover, click, double-click and context-menu callbacks |
 
 ## Edges
 
@@ -69,4 +69,4 @@ const edgeTypes = {
 }
 ```
 
-`decorate` draws extra marks (badges, labels) along the path, `controls` adds draggable points, and `style().dash` animates dashes along the line.
+`decorate` draws extra marks (badges, labels) along the path, `controls` adds draggable points, `style().strokeDasharray` draws a static dashed line (see [dashed lines](/concepts/edges/#dashed-lines)), and `style().dash` animates dashes along the line.
