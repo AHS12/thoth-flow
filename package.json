@@ -1,6 +1,6 @@
 {
   "name": "thoth-flow",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "GPU-rendered node editor and diagram canvas with a React Flow (XY Flow)-shaped API: thousands of nodes on WebGL2, for React, Vue, Svelte and plain JavaScript.",
   "keywords": [
     "diagram",
