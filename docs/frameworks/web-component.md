@@ -32,7 +32,7 @@ Callbacks are DOM `CustomEvent`s named after XY Flow's callbacks in kebab case. 
 
 ```ts
 flow.addEventListener('nodes-change', (e) => (flow.nodes = applyNodeChanges(e.detail.changes, flow.nodes)))
-flow.addEventListener('node-click', (e) => console.log(e.detail.node.id))
+flow.addEventListener('node-click', (e) => console.log(e.detail.node.id, e.detail.info.region))
 flow.addEventListener('connect', (e) => (flow.edges = addEdge(e.detail.connection, flow.edges)))
 flow.addEventListener('error', (e) => showFallback(e.detail.error))
 ```

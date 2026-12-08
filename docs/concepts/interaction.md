@@ -68,6 +68,22 @@ nodes = nodes.map((n) => ({ ...n, dragHandle: 'header' }))
 
 Pressing elsewhere on the node then neither drags it nor pans the view.
 
+## Which part of a node was clicked
+
+`onNodeClick`, `onNodeDoubleClick` and `onNodeContextMenu` get a third argument, the same `{ x, y, region }` the hover callbacks get: the point relative to the node's top-left corner in flow units, and the name `hitRegion` returns for it. It is taken where the press landed, so a touch or pen tap names the region without any hover before it. XY Flow's handlers have no third argument, so code written for it keeps working.
+
+```ts
+const table: NodeRenderer = {
+  // ...
+  hitRegion: (node, x, y) => (y < HEADER_HEIGHT ? 'header' : `column:${rowAt(node, y).id}`),
+}
+
+onNodeClick: (event, node, { region }) => {
+  if (region?.startsWith('chevron:')) toggleRow(node, region.slice(8))
+},
+onNodeContextMenu: (event, node, { region }) => openMenu(event, node, region),
+```
+
 ## Box selection
 
 `boxSelectionMode` is `"full"` by default: the box selects nodes it contains completely. `"partial"` selects every node the box touches. (XY Flow calls this `selectionMode`; in Thoth Flow that name already means [where the selection lives](/concepts/nodes-and-edges/#selection-modes).)

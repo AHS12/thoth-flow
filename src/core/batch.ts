@@ -143,7 +143,11 @@ void main() {
     float h = clamp(dot(vPos - a, ab) / max(dot(ab, ab), 0.0001), 0.0, 1.0);
     float d = length(vPos - a - ab * h);
     float along = vParams.w + h * length(ab) - vColor2.z;
-    float on = step(mod(along, vColor2.y), vColor2.x);
+    // Coverage of this pixel's span along the line by the dash, so dash ends are
+    // anti-aliased like an SVG stroke instead of snapping on and off.
+    float m = mod(along, vColor2.y);
+    float on = clamp(min(m + 0.5, vColor2.x - m + 0.5), 0.0, 1.0) + clamp(m - vColor2.y + 0.5, 0.0, 1.0);
+    on = min(on, 1.0);
     outColor = premul(vColor) * clamp(vParams.y - d + 0.5, 0.0, 1.0) * on;
   } else if (mode == 5) {
     float d = sdTriangle(vPos, vExtra.xy, vExtra.zw, vColor2.xy);

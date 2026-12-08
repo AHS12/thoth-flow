@@ -67,10 +67,12 @@ export function commandsToSvg(list: readonly Cmd[], ox: number, oy: number): str
   return out;
 }
 
-export function polylineToSvg(points: Float32Array, color: RGBA, width: number): string {
+export function polylineToSvg(points: Float32Array, color: RGBA, width: number, dasharray?: readonly [number, number]): string {
   let d = "";
   for (let i = 0; i < points.length; i += 2) d += `${i === 0 ? "M" : "L"}${n(points[i] as number)} ${n(points[i + 1] as number)}`;
-  return `<path d="${d}" fill="none" ${paint("stroke", color)} stroke-width="${n(width)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  // Round caps would lengthen every dash by the stroke width; dashed paths keep butt caps like the canvas.
+  const stroke = dasharray ? ` stroke-dasharray="${n(dasharray[0])} ${n(dasharray[1])}" stroke-linejoin="round"` : ` stroke-linecap="round" stroke-linejoin="round"`;
+  return `<path d="${d}" fill="none" ${paint("stroke", color)} stroke-width="${n(width)}"${stroke}/>`;
 }
 
 export function triangleToSvg(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, color: RGBA): string {

@@ -312,6 +312,13 @@ export interface EdgeStyle {
   color: RGBA;
   width: number;
   /**
+   * Draws the line itself dashed, like SVG `stroke-dasharray` on an XY Flow
+   * edge: `[dash, gap]` in flow units, so the pattern scales with zoom. The
+   * pattern is static (no continuous redraw) and appears in PNG and SVG export.
+   * Markers stay solid, as in SVG.
+   */
+  strokeDasharray?: readonly [dash: number, gap: number];
+  /**
    * Optional dashes drawn over the line and moved along it every frame, like
    * an SVG stroke with an animated `stroke-dashoffset`. Lengths in flow units,
    * `speed` in flow units per second (positive runs source to target).
