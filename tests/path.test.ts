@@ -45,4 +45,14 @@ describe("edge path geometry", () => {
       expect(dx === 0 || dy === 0).toBe(true);
     }
   });
+
+  it("runs straight out of each handle for `offset` before a step path turns", () => {
+    const back: RouteInput = { source: { x: 0, y: 0 }, sourceSide: "right", target: { x: -100, y: 200 }, targetSide: "left" };
+    const stubEnd = (offset?: number) => {
+      const g = stepGeometry(offset === undefined ? back : { ...back, offset });
+      return [g.points[2], g.points[3]];
+    };
+    expect(stubEnd()).toEqual([20, 0]);
+    expect(stubEnd(48)).toEqual([48, 0]);
+  });
 });

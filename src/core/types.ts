@@ -346,6 +346,11 @@ export interface EdgeRenderer<E extends FlowEdge = FlowEdge> {
   borderRadius?: number;
   /** Bend of the bezier paths, as XY Flow's `curvature`. Default 0.25. */
   curvature?: number;
+  /**
+   * Length of the straight run out of each handle before a step or smooth-step path
+   * turns, as XY Flow's `pathOptions.offset`. Default 20. A function picks it per edge.
+   */
+  offset?: number | ((edge: E) => number);
   /** Optional user-set bend position, mirroring XY Flow's centerX / centerY. */
   center?(edge: E): { x?: number | undefined; y?: number | undefined };
   /** Decorations such as cardinality badges, drawn above nodes. */

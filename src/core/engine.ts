@@ -2049,6 +2049,9 @@ export class Engine {
         centerX: center?.x, centerY: center?.y,
         borderRadius: renderer?.borderRadius ?? 5,
         ...(renderer?.curvature !== undefined ? { curvature: renderer.curvature } : {}),
+        ...(renderer?.offset !== undefined
+          ? { offset: typeof renderer.offset === "function" ? renderer.offset(edge) : renderer.offset }
+          : {}),
       });
       entry = {
         source, target, sx, sy, tx, ty, edge, version: this.version,

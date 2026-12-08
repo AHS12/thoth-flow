@@ -17,9 +17,12 @@ const edgeTypes = {
     style: (edge, { selected }) => ({ color: selected ? accent : grey, width: 1.5 }),
     path: 'bezier',        // or (edge) => edge.data.kind === 'flow' ? 'bezier' : 'smoothstep'
     curvature: 0.25,       // bezier only, as XY Flow's `curvature`
+    offset: 20,            // step and smoothstep: straight run out of each handle, or (edge) => number
   },
 }
 ```
+
+`offset` is XY Flow's `pathOptions.offset`: how far a step or smooth-step path runs straight out of each handle before it turns. Raise it to make room for decorations that sit next to the handles, such as cardinality badges.
 
 Or set an edge's `type` to a shape name. When `edgeTypes` has no renderer of that name, the edge takes that shape and the `default` renderer's style, the way XY Flow's built-in edge types work:
 
