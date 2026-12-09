@@ -14,6 +14,8 @@ import {
   mount,
   panelStyle,
   type FlowCallbacks,
+  type FlowEdge,
+  type FlowNode,
   type FlowHandle,
   type FlowInstance,
   type FlowOptions,
@@ -165,7 +167,13 @@ export type ThothFlowEventMap = {
 };
 
 // Declaration merge: the option accessors defined below, and typed events.
-export interface ThothFlowElement extends DataOptions {
+/**
+ * The element's properties. `nodes` and `edges` always read as arrays: what was set,
+ * or, when the flow keeps its own data (`defaultNodes`), the data it holds now.
+ */
+type ElementProperties = Omit<DataOptions, "nodes" | "edges"> & { nodes: readonly FlowNode[]; edges: readonly FlowEdge[] };
+
+export interface ThothFlowElement extends ElementProperties {
   addEventListener<K extends keyof ThothFlowEventMap>(
     type: K,
     listener: (this: ThothFlowElement, event: ThothFlowEventMap[K]) => unknown,
@@ -195,7 +203,12 @@ for (const key of DATA_KEYS) {
     configurable: true,
     enumerable: true,
     get(this: ThothFlowElement) {
-      return (this as unknown as { options: DataOptions }).options[key];
+      const self = this as unknown as { options: DataOptions; handle: FlowHandle | null };
+      const value = self.options[key];
+      if (value !== undefined || (key !== "nodes" && key !== "edges")) return value;
+      // Uncontrolled: report the flow's own data, as `nodes` / `edges` did when they were always set.
+      if (key === "nodes") return self.handle?.toObject().nodes ?? self.options.defaultNodes ?? [];
+      return self.handle?.toObject().edges ?? self.options.defaultEdges ?? [];
     },
     set(this: ThothFlowElement, value: unknown) {
       this.setOptions({ [key]: value } as Partial<DataOptions>);
