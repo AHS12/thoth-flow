@@ -7,6 +7,25 @@ export interface LabReport {
   results: ScenarioResult[];
 }
 
+const COMMON_HZ = [30, 50, 60, 72, 75, 90, 100, 120, 144, 160, 165, 170, 175, 180, 200, 240, 280, 300, 360, 480];
+
+/** Rounds a measured frame rate to the standard refresh rate it is within 3 % of, if any. */
+export function snapRefreshRate(hz: number): number {
+  const nearest = COMMON_HZ.reduce((best, c) => (Math.abs(c - hz) < Math.abs(best - hz) ? c : best));
+  return Math.abs(nearest - hz) <= nearest * 0.03 ? nearest : Math.round(hz);
+}
+
+/**
+ * The screen's refresh rate: measured before the run, or, for older result files,
+ * read from the shortest typical gap between frames.
+ */
+export function refreshRateOf(report: Pick<LabReport, "environment" | "results">): number | null {
+  if (report.environment.refreshHz) return report.environment.refreshHz;
+  let shortest = Infinity;
+  for (const r of report.results) for (const p of Object.values(r.phases)) if (p.frameIntervalMs.p50 > 0) shortest = Math.min(shortest, p.frameIntervalMs.p50);
+  return Number.isFinite(shortest) ? snapRefreshRate(1000 / shortest) : null;
+}
+
 export interface SummaryRow {
   id: string;
   label: string;
@@ -16,6 +35,8 @@ export interface SummaryRow {
   /** The phase the row reports: the worst of the view phases, or the drag. */
   phase: string;
   fps: number;
+  /** True when FPS is at the screen's refresh rate: the canvas could go faster, the screen cannot. */
+  fpsCapped: boolean;
   p50: number;
   p95: number;
   p99: number;
@@ -29,12 +50,16 @@ export interface SummaryRow {
 
 const RENDERER = { webgl2: "WebGL2", canvas2d: "Canvas 2D" } as const;
 
-/** One row per scenario, showing its most demanding phase (highest p95 engine time). */
-export function summarize(results: readonly ScenarioResult[]): SummaryRow[] {
+/**
+ * One row per scenario, showing its most demanding phase: the highest median engine
+ * time. (The p95 would often pick a close-up phase only for its first frames, when text
+ * that was not on screen before is rasterised.)
+ */
+export function summarize(results: readonly ScenarioResult[], refreshHz: number | null = null): SummaryRow[] {
   return results.map((r) => {
     const entries = Object.entries(r.phases);
     const [phase, worst] = entries.reduce<[string, (typeof entries)[number][1] | undefined]>(
-      (best, [name, p]) => (!best[1] || p.engineMs.p95 > best[1].engineMs.p95 ? [name, p] : best),
+      (best, [name, p]) => (!best[1] || p.engineMs.p50 > best[1].engineMs.p50 ? [name, p] : best),
       ["", undefined],
     );
     let note = r.error ?? "";
@@ -48,6 +73,7 @@ export function summarize(results: readonly ScenarioResult[]): SummaryRow[] {
       edges: r.edges,
       phase,
       fps: worst?.fps ?? 0,
+      fpsCapped: refreshHz !== null && (worst?.fps ?? 0) >= refreshHz * 0.97,
       p50: worst?.engineMs.p50 ?? 0,
       p95: worst?.engineMs.p95 ?? 0,
       p99: worst?.engineMs.p99 ?? 0,
@@ -74,6 +100,7 @@ export function toMarkdown(report: LabReport): string {
     `- Canvas: ${env.canvas.width} × ${env.canvas.height} CSS px at devicePixelRatio ${env.devicePixelRatio}`,
     `- CPU cores: ${env.cores ?? "unknown"}`,
     `- Frames per phase: ${report.frames}`,
+    refreshRateOf(report) ? `- Screen refresh rate: ${refreshRateOf(report)} Hz. FPS cannot go above it; a value marked "max" means the canvas kept up with every frame the screen showed.` : "",
     env.throttled ? "- **Warning: animation frames were throttled during this run; timings are not reliable.**" : "",
     "",
     "Engine ms is the CPU time the canvas spent drawing a frame (p50 / p95 / p99). CPU is the main thread's busy share",
@@ -81,9 +108,9 @@ export function toMarkdown(report: LabReport): string {
     "",
     "| Scenario | Renderer | Nodes | Edges | Phase | FPS | Engine ms p50 / p95 / p99 | CPU | Draw calls | First frame ms | Update ms | Heap MB | Note |",
     "| --- | --- | ---: | ---: | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- |",
-    ...summarize(report.results).map(
+    ...summarize(report.results, refreshRateOf(report)).map(
       (r) =>
-        `| ${r.label} | ${r.renderer} | ${r.nodes.toLocaleString("en-US")} | ${r.edges.toLocaleString("en-US")} | ${r.phase} | ${r.fps} | ${r.p50} / ${r.p95} / ${r.p99} | ${r.cpu} | ${r.drawCalls.toLocaleString("en-US")} | ${r.initialRenderMs} | ${r.updateMs} | ${r.memoryMB} | ${r.note} |`,
+        `| ${r.label} | ${r.renderer} | ${r.nodes.toLocaleString("en-US")} | ${r.edges.toLocaleString("en-US")} | ${r.phase} | ${r.fps}${r.fpsCapped ? " (max)" : ""} | ${r.p50} / ${r.p95} / ${r.p99} | ${r.cpu} | ${r.drawCalls.toLocaleString("en-US")} | ${r.initialRenderMs} | ${r.updateMs} | ${r.memoryMB} | ${r.note} |`,
     ),
     "",
   ];

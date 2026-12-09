@@ -27,7 +27,7 @@ Every view scenario runs four phases, one step per displayed frame: **idle** (re
 
 | Metric | Meaning |
 | --- | --- |
-| FPS | Frames the browser displayed per second during the phase. Capped by the screen's refresh rate |
+| FPS | Frames the browser displayed per second during the phase. It cannot exceed the screen's refresh rate (60, 120, 144, 165 Hz…); "max" marks a phase that kept up with every frame the screen showed |
 | Engine ms p50 / p95 / p99 | CPU time the canvas spent drawing one frame (`onFrame`'s `frameMs`), as percentiles |
 | CPU | Main-thread busy share from the browser's own counters (command-line runs); in the page, the drawing share |
 | Draw calls | GPU draw calls per frame on WebGL2 (everything is one instanced draw); 2D drawing operations on Canvas 2D |
@@ -35,7 +35,7 @@ Every view scenario runs four phases, one step per displayed frame: **idle** (re
 | Update | `update({ nodes })` with 10 % of the nodes changed |
 | Heap | JS heap at the end of the run, dataset included (Chromium browsers only) |
 
-Each row in the tables shows the scenario's most demanding phase (the one with the highest p95).
+Each row in the tables shows the scenario's most demanding phase: the one with the highest median engine time.
 
 ## Results on our machine
 
@@ -44,11 +44,11 @@ Each row in the tables shows the scenario's most demanding phase (the one with t
 ## What the numbers say
 
 - **One GPU draw call per frame,** at every size: nodes, edges and labels go to the GPU as one instanced draw.
-- **10,000 simple nodes all on screen:** 3.6 ms per frame (p50) on WebGL2, the full 165 Hz of the test screen. 20,000: 8.3 ms, 115 fps.
-- **5,000 database tables:** 2.7 ms per frame while zooming; dragging 50 of them among 5,000 costs 3.8 ms.
+- **10,000 simple nodes all on screen:** 3.6 ms per frame (p50) on WebGL2, so every frame of the test screen's 165 Hz is drawn. 20,000: 8.3 ms, 115 fps.
+- **5,000 database tables, all in view:** 3.7 ms per frame while panning; dragging 50 of them among 5,000 costs 3.8 ms.
 - **Context loss:** after the GPU context is lost and restored, the full diagram is back in 13 ms, still on WebGL2.
 - **The Canvas 2D fallback** costs 2 to 10 times more CPU per frame, but stays above 60 fps up to 10,000 simple nodes or 5,000 tables, so devices without a GPU still get a usable canvas.
-- **Known weak spot: very many edges all in view.** 100,000 edges on screen at once take 42 ms per frame on WebGL2 (23 fps), because every edge corner is drawn as a short curve. Simplifying edges when zoomed far out is the next engine change this lab will measure.
+- **Known weak spot: very many edges all in view.** 100,000 edges on screen at once take 43 ms per frame on WebGL2 (23 fps), because every edge corner is drawn as a short curve. Simplifying edges when zoomed far out is the next engine change this lab will measure.
 
 ## Run it in your browser
 

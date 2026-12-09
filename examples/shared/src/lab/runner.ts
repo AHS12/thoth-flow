@@ -10,6 +10,7 @@
 import { mount, type FlowHandle, type FrameStats, type RendererKind } from "thoth-flow";
 import { buildDataset } from "./datasets";
 import type { Scenario } from "./scenarios";
+import { snapRefreshRate } from "./report";
 
 export interface Percentiles {
   p50: number;
@@ -66,6 +67,8 @@ export interface RunEnvironment {
   cores: number | null;
   /** True when animation frames were throttled (hidden tab or window): timings are not reliable. */
   throttled: boolean;
+  /** Screen refresh rate in Hz, measured before the run: FPS can never be higher. */
+  refreshHz?: number;
   date: string;
   library: string;
   /** Git commit of the measured build, when the command-line runner knows it. */
@@ -123,7 +126,7 @@ export async function describeEnvironment(width: number, height: number, library
   } catch {
     gpu = null;
   }
-  const fps = await measureFrameRate();
+  const fps = await measureFrameRate(1000);
   return {
     userAgent: navigator.userAgent,
     gpu,
@@ -131,6 +134,7 @@ export async function describeEnvironment(width: number, height: number, library
     canvas: { width, height },
     cores: navigator.hardwareConcurrency ?? null,
     throttled: document.visibilityState !== "visible" || fps < 45,
+    refreshHz: snapRefreshRate(fps),
     date: new Date().toISOString(),
     library,
   };

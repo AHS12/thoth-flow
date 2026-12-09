@@ -16,4 +16,4 @@ export {
   type RunOptions,
   type ScenarioResult,
 } from "./runner";
-export { summarize, toMarkdown, type LabReport, type SummaryRow } from "./report";
+export { refreshRateOf, summarize, toMarkdown, type LabReport, type SummaryRow } from "./report";

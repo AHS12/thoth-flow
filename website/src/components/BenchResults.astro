@@ -3,7 +3,7 @@
  * The published lab results (website/src/data/benchmarks.json, written by
  * `pnpm bench --publish`), one table per scenario group. Built at compile time.
  */
-import { summarize, type LabReport } from '@examples/shared/lab/report'
+import { refreshRateOf, summarize, type LabReport } from '@examples/shared/lab/report'
 
 const files = import.meta.glob<{ default: LabReport }>('../data/benchmarks.json', { eager: true })
 const report = Object.values(files)[0]?.default ?? null
@@ -16,7 +16,8 @@ const GROUPS = [
   ['drag', 'Continuous dragging'],
   ['context-loss', 'GPU context loss'],
 ] as const
-const rows = report ? summarize(report.results) : []
+const hz = report ? refreshRateOf(report) : null
+const rows = report ? summarize(report.results, hz) : []
 const groupOf = (id: string) => report?.results.find((r) => r.id === id)?.group
 const env = report?.environment
 const browser = env ? (env.userAgent.match(/(Edg|Chrome|Firefox|Version)\/[\d.]+/g) ?? []).join(', ') : ''
@@ -31,6 +32,12 @@ const when = env ? new Date(env.date).toISOString().slice(0, 10) : ''
         at device pixel ratio {Math.round(env.devicePixelRatio * 100) / 100}, {report.frames} frames per phase, Thoth Flow {env.library}
         {env.commit ? ` (commit ${env.commit})` : ''}.{env.throttled ? ' This run was throttled; treat the timings with care.' : ''}
       </p>
+      {hz && (
+        <p class="bench__env">
+          The screen refreshes {hz} times a second, so FPS stops at {hz}: a value marked <strong>max</strong> means the canvas
+          drew every frame the screen could show, with room to spare. Engine ms shows how much room.
+        </p>
+      )}
       {GROUPS.map(([group, title]) => {
         const list = rows.filter((r) => groupOf(r.id) === group)
         return list.length ? (
@@ -61,7 +68,7 @@ const when = env ? new Date(env.date).toISOString().slice(0, 10) : ''
                       </td>
                       <td>{r.renderer}</td>
                       <td>{r.phase}</td>
-                      <td>{r.fps}</td>
+                      <td>{r.fpsCapped ? `${r.fps} (max)` : r.fps}</td>
                       <td>
                         {r.p50} / {r.p95} / {r.p99}
                       </td>

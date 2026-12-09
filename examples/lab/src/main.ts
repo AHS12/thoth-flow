@@ -54,15 +54,15 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-preset]")) {
   };
 }
 
-function render(results: readonly ScenarioResult[]) {
-  const rows = summarize(results);
+function render(results: readonly ScenarioResult[], hz: number | null) {
+  const rows = summarize(results, hz);
   table.innerHTML =
     "<thead><tr><th>Scenario</th><th>Renderer</th><th>Nodes</th><th>Edges</th><th>Phase</th><th>FPS</th><th>Engine ms p50 / p95 / p99</th><th>CPU</th><th>Draw calls</th><th>First frame</th><th>Update</th><th>Heap MB</th><th>Note</th></tr></thead>" +
     "<tbody>" +
     rows
       .map(
         (r) =>
-          `<tr><td>${r.label}</td><td>${r.renderer}</td><td>${r.nodes.toLocaleString("en-US")}</td><td>${r.edges.toLocaleString("en-US")}</td><td>${r.phase}</td><td>${r.fps}</td><td>${r.p50} / ${r.p95} / ${r.p99}</td><td>${r.cpu}</td><td>${r.drawCalls.toLocaleString("en-US")}</td><td>${r.initialRenderMs} ms</td><td>${r.updateMs} ms</td><td>${r.memoryMB}</td><td>${r.note}</td></tr>`,
+          `<tr><td>${r.label}</td><td>${r.renderer}</td><td>${r.nodes.toLocaleString("en-US")}</td><td>${r.edges.toLocaleString("en-US")}</td><td>${r.phase}</td><td>${r.fps}${r.fpsCapped ? " (max)" : ""}</td><td>${r.p50} / ${r.p95} / ${r.p99}</td><td>${r.cpu}</td><td>${r.drawCalls.toLocaleString("en-US")}</td><td>${r.initialRenderMs} ms</td><td>${r.updateMs} ms</td><td>${r.memoryMB}</td><td>${r.note}</td></tr>`,
       )
       .join("") +
     "</tbody>";
@@ -84,15 +84,15 @@ async function run(ids: readonly string[], options: RunOptions = {}): Promise<La
     onProgress: (done, total, current) => {
       status.textContent = `${done} / ${total} done · last: ${current.label} (${current.renderer})`;
       resultsSoFar.push(current);
-      render(resultsSoFar);
+      render(resultsSoFar, environment.refreshHz ?? null);
       options.onProgress?.(done, total, current);
     },
   });
   report = { environment, frames, results };
-  render(results);
+  render(results, environment.refreshHz ?? null);
   $<HTMLButtonElement>("json").disabled = false;
   $<HTMLButtonElement>("markdown").disabled = false;
-  status.textContent = `Done: ${results.length} scenarios${environment.throttled ? " (throttled run)" : ""}.`;
+  status.textContent = `Done: ${results.length} scenarios${environment.throttled ? " (throttled run)" : ""}.${environment.refreshHz ? ` Screen: ${environment.refreshHz} Hz, so FPS stops there; "max" marks runs that kept up with every frame.` : ""}`;
   return report;
 }
 
