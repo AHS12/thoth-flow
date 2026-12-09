@@ -12,10 +12,14 @@
 import { FLOW_OPTION_KEYS, mount, type FlowCallbacks, type FlowHandle, type FlowInstance, type FlowOptions } from "thoth-flow";
 
 /**
- * Properties of the element. `onBeforeDelete` is one of them, not an event,
- * because it answers: return `false` to cancel, `true` or a subset to delete.
+ * Callbacks that answer, so they are properties of the element and not events:
+ * `onBeforeDelete` (return `false` to cancel, `true` or a subset to delete) and
+ * `isValidConnection` (return whether two handles may be connected).
  */
-type DataOptions = Omit<FlowOptions, Exclude<keyof FlowCallbacks, "onBeforeDelete">>;
+type Answering = "onBeforeDelete" | "isValidConnection";
+
+/** Properties of the element. */
+type DataOptions = Omit<FlowOptions, Exclude<keyof FlowCallbacks, Answering>>;
 
 /** Callback name → event name and the names of its arguments in `event.detail`. */
 const EVENTS = {
@@ -23,6 +27,8 @@ const EVENTS = {
   onEdgesChange: ["edges-change", ["changes"]],
   onSelectionChange: ["selection-change", ["selection"]],
   onConnect: ["connect", ["connection"]],
+  onConnectStart: ["connect-start", ["event", "params"]],
+  onConnectEnd: ["connect-end", ["event", "state"]],
   onNodeClick: ["node-click", ["event", "node", "info"]],
   onNodeDoubleClick: ["node-double-click", ["event", "node", "info"]],
   onNodeDragStart: ["node-drag-start", ["event", "node", "nodes"]],
@@ -49,9 +55,9 @@ const EVENTS = {
   onEdgesDelete: ["edges-delete", ["edges"]],
   onDelete: ["delete", ["elements"]],
   onInteractiveChange: ["interactive-change", ["interactive"]],
-} as const satisfies Record<Exclude<keyof FlowCallbacks, "onBeforeDelete">, readonly [string, readonly string[]]>;
+} as const satisfies Record<Exclude<keyof FlowCallbacks, Answering>, readonly [string, readonly string[]]>;
 
-const DATA_KEYS = [...FLOW_OPTION_KEYS, "defaultViewport", "fitView", "renderer", "onBeforeDelete"] as const satisfies readonly (keyof DataOptions)[];
+const DATA_KEYS = [...FLOW_OPTION_KEYS, "defaultViewport", "fitView", "renderer", "onBeforeDelete", "isValidConnection"] as const satisfies readonly (keyof DataOptions)[];
 
 const STYLE = `:host{display:block;position:relative;}.root{position:absolute;inset:0;}`;
 
@@ -120,6 +126,7 @@ export class ThothFlowElement extends Base {
       ...this.options,
       ...callbacks,
       onBeforeDelete: (elements) => this.options.onBeforeDelete?.(elements) ?? true,
+      isValidConnection: (connection) => this.options.isValidConnection?.(connection) ?? true,
     });
     const screen = document.createElement("slot");
     const flow = document.createElement("slot");

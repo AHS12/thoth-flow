@@ -9,7 +9,7 @@ import { CanvasBatch } from "./canvas-batch";
 import { Recorder, type Cmd } from "./display-list";
 import { getViewportForBounds } from "./graph";
 import { parseColor } from "./color";
-import { distanceToPolylineSq, edgePathGeometry, smoothStepGeometry } from "./path";
+import { distanceToPolylineSq, edgePathGeometry } from "./path";
 import { commandsToSvg, polylineToSvg, triangleToSvg } from "./svg";
 import {
   type Connection,
@@ -17,7 +17,10 @@ import {
   type EdgeControl,
   type EdgeControlDrag,
   type ColorInput,
+  type ConnectionLineStyle,
   type CoordinateExtent,
+  type FinalConnectionState,
+  type OnConnectStartParams,
   type EdgeGeometry,
   type EdgeMarker,
   type EdgeMarkerType,
@@ -177,6 +180,9 @@ export interface EngineCallbacks {
   onEdgesChange?: ((changes: EdgeChange[]) => void) | undefined;
   onSelectionChange?: ((selection: SelectionParams) => void) | undefined;
   onConnect?: ((connection: Connection) => void) | undefined;
+  onConnectStart?: ((event: MouseEvent, params: OnConnectStartParams) => void) | undefined;
+  onConnectEnd?: ((event: MouseEvent | KeyboardEvent, state: FinalConnectionState) => void) | undefined;
+  isValidConnection?: ((connection: Connection) => boolean) | undefined;
   onNodeClick?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
   onNodeDoubleClick?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
   onNodeDragStart?: ((event: MouseEvent, node: FlowNode, nodes: FlowNode[]) => void) | undefined;
@@ -261,6 +267,12 @@ export interface EngineOptions {
    * to keep them inside the visible part of the canvas (a Thoth Flow extension).
    */
   nodeExtent: CoordinateExtent | "viewport" | null;
+  /** "strict": source handles connect to target handles. "loose": any handle connects to any other. */
+  connectionMode: "strict" | "loose";
+  /** Click a handle, then another, to connect them. */
+  connectOnClick: boolean;
+  connectionLineType: EdgePathType;
+  connectionLineStyle: ConnectionLineStyle | null;
   /** Where the view may go, in flow units. */
   translateExtent: CoordinateExtent | null;
 }
@@ -299,7 +311,23 @@ const DEFAULT_OPTIONS: EngineOptions = {
   deleteKeyCode: ["Backspace", "Delete"],
   nodeExtent: null,
   translateExtent: null,
+  connectionMode: "strict",
+  connectOnClick: true,
+  connectionLineType: "smoothstep",
+  connectionLineStyle: null,
 };
+
+/** A connection being made, by dragging or by clicking two handles. */
+interface Connecting {
+  nodeId: string;
+  handle: HandleDef;
+  to: XY;
+  target: { nodeId: string; handle: HandleDef } | null;
+  /** Whether `target` may be connected; only asked again when the target changes. */
+  valid: boolean;
+  /** `nodeId/handleId` of the target `valid` was computed for. */
+  checked: string;
+}
 
 /** A limit as edges, every one optional (±Infinity). */
 interface Bounds {
@@ -366,6 +394,7 @@ const RESIZE_HANDLE_PX = 12;
 const MAX_EXPORT_PX = 8192;
 
 const CONNECTION_LINE: RGBA = [0.694, 0.694, 0.718, 1];
+const CONNECTION_INVALID: RGBA = [0.937, 0.267, 0.267, 1];
 const SELECTION_FILL: RGBA = [0, 0.349, 0.863, 0.08];
 const SELECTION_STROKE: RGBA = [0, 0.349, 0.863, 0.8];
 const NO_RADIUS = [0, 0, 0, 0] as const;
@@ -407,7 +436,9 @@ interface Press {
   };
   resize?: { id: string; dirX: number; dirY: number; x: number; y: number; w: number; h: number; spec: ResizeSpec; sin: number; cos: number };
   control?: { edge: FlowEdge; controlId: string; labelX: number; labelY: number };
-  connect?: { nodeId: string; handle: HandleDef; to: XY; target: { nodeId: string; handle: HandleDef } | null };
+  connect?: Connecting;
+  /** The handle pressed while a click-to-connect was waiting for its second handle. */
+  connectEnd?: { nodeId: string; handle: HandleDef };
   box?: { x: number; y: number };
 }
 
@@ -488,6 +519,8 @@ export class Engine {
   /** True after a press inside this canvas until a press elsewhere: keyboard shortcuts apply. */
   private active = false;
   private autoPanFrame = 0;
+  /** First handle of a click-to-connect, waiting for the second click. */
+  private clickConnect: Connecting | null = null;
   private lastMove: { event: PointerEvent; x: number; y: number } | null = null;
 
   /** 1 for a node with `hidden: true`; the index, culling and hit tests skip them. */
@@ -1228,8 +1261,8 @@ export class Engine {
     return cache.handles;
   }
 
-  /** Nearest connection handle of `type` within `radius` flow units of a point. */
-  private pickHandle(flow: XY, type: "source" | "target", radius: number): { nodeId: string; handle: HandleDef } | null {
+  /** Nearest connection handle of `type` (any type when null) within `radius` flow units of a point. */
+  private pickHandle(flow: XY, type: "source" | "target" | null, radius: number): { nodeId: string; handle: HandleDef } | null {
     const candidates: number[] = [];
     this.query(flow.x - radius, flow.y - radius, flow.x + radius, flow.y + radius, candidates);
     let best: { nodeId: string; handle: HandleDef } | null = null;
@@ -1238,7 +1271,7 @@ export class Engine {
       const ox = this.nodeX(i);
       const oy = this.nodeY(i);
       for (const handle of this.handlesOf(i)) {
-        if (handle.type !== type) continue;
+        if (type !== null && handle.type !== type) continue;
         const dx = ox + handle.x - flow.x;
         const dy = oy + handle.y - flow.y;
         const d = dx * dx + dy * dy;
@@ -1249,6 +1282,70 @@ export class Engine {
       }
     }
     return best;
+  }
+
+  /** Handle a connection can start from: source handles, or any handle in loose mode. */
+  private pickStartHandle(flow: XY): { nodeId: string; handle: HandleDef } | null {
+    return this.pickHandle(flow, this.options.connectionMode === "loose" ? null : "source", HANDLE_HIT);
+  }
+
+  /** Handle a connection from `from` may end on, within `radius`: not the start handle itself. */
+  private pickEndHandle(from: Connecting, flow: XY, radius: number): { nodeId: string; handle: HandleDef } | null {
+    const loose = this.options.connectionMode === "loose";
+    const found = this.pickHandle(flow, loose ? null : "target", radius);
+    if (!found || (found.nodeId === from.nodeId && found.handle.id === from.handle.id)) return null;
+    return found;
+  }
+
+  /** The connection between two handles, with the source side first. */
+  private connectionOf(from: { nodeId: string; handle: HandleDef }, to: { nodeId: string; handle: HandleDef }): Connection {
+    // In loose mode a drag can start on a target handle; turn it around so `source` stays a source when it can.
+    const swap = from.handle.type === "target" && to.handle.type === "source";
+    const a = swap ? to : from;
+    const b = swap ? from : to;
+    return { source: a.nodeId, sourceHandle: a.handle.id, target: b.nodeId, targetHandle: b.handle.id };
+  }
+
+  /** Points a connection at `flow`: finds the handle there and asks `isValidConnection` when it changed. */
+  private aim(c: Connecting, flow: XY): void {
+    c.to = flow;
+    c.target = this.pickEndHandle(c, flow, this.options.connectionRadius);
+    const key = c.target ? `${c.target.nodeId}/${c.target.handle.id}` : "";
+    if (key === c.checked) return;
+    c.checked = key;
+    const check = this.callbacks.isValidConnection;
+    c.valid = c.target !== null && (!check || check(this.connectionOf(c, c.target)));
+  }
+
+  /** Reports how a connection attempt ended, and connects when it ended on a valid handle. */
+  private finishConnect(c: Connecting, event: MouseEvent | KeyboardEvent, connect: boolean): void {
+    const i = this.nodeIndex.get(c.nodeId);
+    const made = connect && c.target !== null && c.valid;
+    if (made && c.target) this.callbacks.onConnect?.(this.connectionOf(c, c.target));
+    if (i === undefined) return;
+    const ti = c.target ? this.nodeIndex.get(c.target.nodeId) : undefined;
+    this.callbacks.onConnectEnd?.(event, {
+      isValid: made,
+      fromNode: this.nodes[i] as FlowNode,
+      fromHandle: c.handle,
+      toNode: ti === undefined ? null : (this.nodes[ti] as FlowNode),
+      toHandle: c.target?.handle ?? null,
+      to: { ...c.to },
+    });
+  }
+
+  private startConnect(event: MouseEvent, start: { nodeId: string; handle: HandleDef }, flow: XY): Connecting {
+    this.callbacks.onConnectStart?.(event, { nodeId: start.nodeId, handleId: start.handle.id, handleType: start.handle.type });
+    return { ...start, to: flow, target: null, valid: false, checked: "" };
+  }
+
+  private cancelClickConnect(event: MouseEvent | KeyboardEvent): void {
+    const pending = this.clickConnect;
+    if (!pending) return;
+    this.clickConnect = null;
+    pending.target = null;
+    this.finishConnect(pending, event, false);
+    this.requestRender();
   }
 
   private resizeSpecOf(i: number): ResizeSpec | null {
@@ -1382,10 +1479,13 @@ export class Engine {
     if (event.button === 0 && !press.panKey) {
       const resize = this.options.nodesDraggable ? this.pickResize(flow) : null;
       const control = resize ? null : this.pickControl(flow);
-      const handle = resize || control || !this.options.nodesConnectable ? null : this.pickHandle(flow, "source", HANDLE_HIT);
-      if (resize) press.resize = resize;
+      const pending = this.clickConnect;
+      const end = pending && this.options.nodesConnectable ? this.pickEndHandle(pending, flow, HANDLE_HIT) : null;
+      const handle = resize || control || end || !this.options.nodesConnectable ? null : this.pickStartHandle(flow);
+      if (end) press.connectEnd = end;
+      else if (resize) press.resize = resize;
       else if (control) press.control = control;
-      else if (handle) press.connect = { ...handle, to: flow, target: null };
+      else if (handle) press.connect = { ...handle, to: flow, target: null, valid: false, checked: "" };
       else {
         const hit = this.pick(flow);
         press.nodeIndex = hit.nodeIndex;
@@ -1409,6 +1509,8 @@ export class Engine {
       this.callbacks.onEdgeControlDrag?.({ ...press.control, phase: "start", dx: 0, dy: 0 });
     } else if (press.connect) {
       press.mode = "connect";
+      this.cancelClickConnect(event);
+      press.connect = this.startConnect(event, press.connect, press.startFlow);
     } else {
       const node = press.nodeIndex >= 0 ? (this.nodes[press.nodeIndex] as FlowNode) : null;
       if (press.panKey) {
@@ -1482,6 +1584,10 @@ export class Engine {
     }
     const press = this.press;
     if (!press) {
+      if (this.clickConnect) {
+        this.aim(this.clickConnect, this.localToFlow(p.x, p.y));
+        this.requestRender();
+      }
       this.updateHover(event, p);
       return;
     }
@@ -1574,8 +1680,7 @@ export class Engine {
     } else if (press.mode === "control" && press.control) {
       this.callbacks.onEdgeControlDrag?.({ ...press.control, phase: "move", dx: dx / zoom, dy: dy / zoom });
     } else if (press.mode === "connect" && press.connect) {
-      press.connect.to = flow;
-      press.connect.target = this.pickHandle(flow, "target", this.options.connectionRadius);
+      this.aim(press.connect, flow);
       this.requestRender();
     }
   }
@@ -1734,11 +1839,31 @@ export class Engine {
       return;
     }
     if (press.mode === "connect" && press.connect) {
-      const { nodeId, handle, target } = press.connect;
-      if (target && !cancelled) {
-        this.callbacks.onConnect?.({ source: nodeId, sourceHandle: handle.id, target: target.nodeId, targetHandle: target.handle.id });
-      }
+      this.finishConnect(press.connect, event, !cancelled);
       return;
+    }
+    if (press.mode === "pending" && !cancelled && press.button === 0) {
+      // Click-to-connect: the second click lands on a handle, or the first one starts the wait.
+      const pending = this.clickConnect;
+      if (pending && press.connectEnd) {
+        this.clickConnect = null;
+        pending.to = press.startFlow;
+        pending.target = press.connectEnd;
+        pending.checked = "";
+        const check = this.callbacks.isValidConnection;
+        pending.valid = !check || check(this.connectionOf(pending, pending.target));
+        this.finishConnect(pending, event, true);
+        this.requestRender();
+        return;
+      }
+      if (press.connect && this.options.connectOnClick) {
+        this.cancelClickConnect(event);
+        this.clickConnect = this.startConnect(event, press.connect, press.startFlow);
+        this.requestRender();
+        return;
+      }
+      // A click anywhere else gives up a waiting connection and is otherwise an ordinary click.
+      if (pending) this.cancelClickConnect(event);
     }
     if (press.mode !== "pending" || cancelled || press.button !== 0) return;
 
@@ -1805,7 +1930,7 @@ export class Engine {
       const hit = this.pick(flow);
       nodeIndex = hit.nodeIndex;
       edge = hit.edge;
-      if (this.options.nodesConnectable && this.pickHandle(flow, "source", HANDLE_HIT)) cursor = "crosshair";
+      if (this.options.nodesConnectable && (this.clickConnect ? this.pickEndHandle(this.clickConnect, flow, HANDLE_HIT) : this.pickStartHandle(flow))) cursor = "crosshair";
       else if (edge) cursor = "pointer";
       else if (nodeIndex >= 0) cursor = this.options.nodesDraggable && (this.nodes[nodeIndex] as FlowNode).draggable !== false && this.onDragHandle(nodeIndex, flow) ? "grab" : "default";
     }
@@ -1898,6 +2023,10 @@ export class Engine {
       if (event.key === " ") this.keys.add("Space");
     }
     if (!this.active || event.defaultPrevented || isEditable(event.target)) return;
+    if (event.key === "Escape" && this.clickConnect) {
+      this.cancelClickConnect(event);
+      return;
+    }
     if (isKey(this.options.panActivationKeyCode, event) && event.key === " ") {
       // Keep the page from scrolling while Space is used to pan the canvas.
       event.preventDefault();
@@ -2494,23 +2623,26 @@ export class Engine {
       }
     }
 
-    const connect = this.press?.mode === "connect" ? this.press.connect : undefined;
+    const connect = this.press?.mode === "connect" ? this.press.connect : this.exporting ? null : this.clickConnect;
     if (connect) {
       const i = this.nodeIndex.get(connect.nodeId);
       if (i !== undefined) {
-        const from = this.endpoint(this.nodes[i] as FlowNode, i, connect.handle.id, "source");
+        const from = this.endpoint(this.nodes[i] as FlowNode, i, connect.handle.id, connect.handle.type);
         let to: XY = connect.to;
         let toSide: Side = OPPOSITE[from.side];
-        if (connect.target) {
+        // Snap to a target only when it may be connected; a rejected one keeps the line on the pointer.
+        if (connect.target && connect.valid) {
           const ti = this.nodeIndex.get(connect.target.nodeId);
           if (ti !== undefined) {
-            const anchor = this.endpoint(this.nodes[ti] as FlowNode, ti, connect.target.handle.id, "target");
+            const anchor = this.endpoint(this.nodes[ti] as FlowNode, ti, connect.target.handle.id, connect.target.handle.type);
             to = anchor;
             toSide = anchor.side;
           }
         }
-        const geometry = smoothStepGeometry({ source: from, sourceSide: from.side, target: to, targetSide: toSide, borderRadius: 5 });
-        this.emitPolyline(geometry.points, CONNECTION_LINE, 1);
+        const style = this.options.connectionLineStyle;
+        const color = connect.target && !connect.valid ? colorOf(style?.invalidStroke, CONNECTION_INVALID) : colorOf(style?.stroke, CONNECTION_LINE);
+        const geometry = edgePathGeometry(this.options.connectionLineType, { source: from, sourceSide: from.side, target: to, targetSide: toSide, borderRadius: 5 });
+        this.emitPolyline(geometry.points, color, style?.strokeWidth ?? 1, style?.strokeDasharray);
       }
     }
 

@@ -70,6 +70,8 @@ export function App() {
   // 0.4.0 feature toggles.
   const [keepInView, setKeepInView] = useState(false);
   const [fence, setFence] = useState(false);
+  const [loose, setLoose] = useState(false);
+  const [noSelfLinks, setNoSelfLinks] = useState(true);
 
   const load = (count: number) => {
     const graph = createGraph(count);
@@ -174,6 +176,8 @@ export function App() {
       <div className="toolbar">
         <button aria-pressed={keepInView} onClick={() => setKeepInView(!keepInView)}>Keep nodes in view</button>
         <button aria-pressed={fence} onClick={() => setFence(!fence)}>Fence 0..3000</button>
+        <button aria-pressed={loose} onClick={() => setLoose(!loose)}>Loose connections</button>
+        <button aria-pressed={noSelfLinks} onClick={() => setNoSelfLinks(!noSelfLinks)}>Reject self-links</button>
       </div>
       <div className="canvas">
         {error ? (
@@ -195,6 +199,12 @@ export function App() {
             autoPanOnSelect={autoPan}
             nodeExtent={keepInView ? "viewport" : fence ? FENCE : undefined}
             translateExtent={fence ? FENCE : undefined}
+            connectionMode={loose ? "loose" : "strict"}
+            isValidConnection={noSelfLinks ? (c) => c.source !== c.target : undefined}
+            connectionLineStyle={{ stroke: "#6366f1", strokeWidth: 1.5, strokeDasharray: [4, 3] }}
+            onConnectEnd={(_event, state) =>
+              setLog(state.isValid ? `Connected ${state.fromNode.id} → ${state.toNode?.id}` : `No connection from ${state.fromNode.id}`)
+            }
             renderer={rendererParam}
             onInit={(instance) => {
               window.thothFlow = instance;

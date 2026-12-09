@@ -10,7 +10,11 @@ import { Controls, type ControlsOptions } from "./controls";
 import { MiniMap, type MiniMapOptions } from "./minimap";
 import type {
   Connection,
+  ConnectionLineStyle,
   CoordinateExtent,
+  EdgePathType,
+  FinalConnectionState,
+  OnConnectStartParams,
   DeleteElements,
   EdgeChange,
   EdgeControlDrag,
@@ -43,6 +47,15 @@ export interface FlowCallbacks {
   onEdgesChange?: ((changes: EdgeChange[]) => void) | undefined;
   onSelectionChange?: ((selection: SelectionParams) => void) | undefined;
   onConnect?: ((connection: Connection) => void) | undefined;
+  /** A connection is being started from a handle, by dragging or by clicking it. */
+  onConnectStart?: ((event: MouseEvent, params: OnConnectStartParams) => void) | undefined;
+  /** A connection attempt ended: connected, dropped on empty canvas, or cancelled. */
+  onConnectEnd?: ((event: MouseEvent | KeyboardEvent, state: FinalConnectionState) => void) | undefined;
+  /**
+   * Whether two handles may be connected. Asked when the pointer reaches a new handle,
+   * not on every move. Rejected handles do not snap and do not call `onConnect`.
+   */
+  isValidConnection?: ((connection: Connection) => boolean) | undefined;
   /** `info` names the part of the node that was clicked (see `NodeRenderer.hitRegion`). */
   onNodeClick?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
   onNodeDoubleClick?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
@@ -127,6 +140,13 @@ export interface FlowOptions extends FlowCallbacks {
   snapToGrid?: boolean | undefined;
   snapGrid?: readonly [number, number] | undefined;
   connectionRadius?: number | undefined;
+  /** "strict" (default): sources connect to targets. "loose": any handle to any other handle. */
+  connectionMode?: "strict" | "loose" | undefined;
+  /** Click a handle, then another, to connect them. Default true. Escape cancels. */
+  connectOnClick?: boolean | undefined;
+  /** Path of the line drawn while connecting. Default "smoothstep". */
+  connectionLineType?: EdgePathType | undefined;
+  connectionLineStyle?: ConnectionLineStyle | undefined;
   /**
    * "props" (default) mirrors XY Flow: `node.selected` is the source of truth
    * and `select` changes are emitted. "internal" keeps the selection inside
@@ -230,6 +250,10 @@ export const FLOW_OPTION_KEYS = [
   "snapToGrid",
   "snapGrid",
   "connectionRadius",
+  "connectionLineStyle",
+  "connectionLineType",
+  "connectOnClick",
+  "connectionMode",
   "selectionMode",
   "boxSelectionMode",
   "nodeDragThreshold",
@@ -258,6 +282,9 @@ export const FLOW_CALLBACK_KEYS = [
   "onEdgesChange",
   "onSelectionChange",
   "onConnect",
+  "onConnectStart",
+  "onConnectEnd",
+  "isValidConnection",
   "onNodeClick",
   "onNodeDoubleClick",
   "onNodeDragStart",
@@ -306,6 +333,10 @@ const ENGINE_OPTION_KEYS = [
   "snapToGrid",
   "snapGrid",
   "connectionRadius",
+  "connectionLineStyle",
+  "connectionLineType",
+  "connectOnClick",
+  "connectionMode",
   "selectionMode",
   "boxSelectionMode",
   "nodeDragThreshold",
@@ -459,6 +490,10 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     zoomActivationKeyCode: o.zoomActivationKeyCode === undefined ? ["Meta", "Control"] : o.zoomActivationKeyCode,
     deleteKeyCode: o.deleteKeyCode === undefined ? ["Backspace", "Delete"] : o.deleteKeyCode,
     edgeLabelMinZoom: o.edgeLabelMinZoom ?? 0.3,
+    connectionMode: o.connectionMode ?? "strict",
+    connectOnClick: o.connectOnClick ?? true,
+    connectionLineType: o.connectionLineType ?? "smoothstep",
+    connectionLineStyle: o.connectionLineStyle ?? null,
     nodeExtent: o.nodeExtent ?? null,
     translateExtent: o.translateExtent ?? null,
   });
@@ -468,6 +503,10 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     onEdgesChange: (changes) => p().onEdgesChange?.(changes),
     onSelectionChange: (selection) => p().onSelectionChange?.(selection),
     onConnect: (connection) => p().onConnect?.(connection),
+    onConnectStart: (event, params) => p().onConnectStart?.(event, params),
+    onConnectEnd: (event, state) => p().onConnectEnd?.(event, state),
+    // Wrappers forward every callback, so "no answer" must mean "allowed".
+    isValidConnection: (connection) => p().isValidConnection?.(connection) ?? true,
     onNodeClick: (event, node, info) => p().onNodeClick?.(event, node, info),
     onNodeDoubleClick: (event, node, info) => p().onNodeDoubleClick?.(event, node, info),
     onNodeDragStart: (event, node, all) => p().onNodeDragStart?.(event, node, all),

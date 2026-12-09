@@ -200,6 +200,38 @@ export interface Connection {
   targetHandle: string | null;
 }
 
+/** The handle a connection was started from, as `onConnectStart` reports it. */
+export interface OnConnectStartParams {
+  nodeId: string;
+  handleId: string | null;
+  handleType: "source" | "target";
+}
+
+/** How a connection attempt ended, as `onConnectEnd` reports it (a subset of XY Flow's `FinalConnectionState`). */
+export interface FinalConnectionState {
+  /** True when the attempt made a connection (`onConnect` was called). */
+  isValid: boolean;
+  fromNode: FlowNode;
+  fromHandle: HandleDef;
+  /** Node and handle it ended on; null when it was dropped on empty canvas or cancelled. */
+  toNode: FlowNode | null;
+  toHandle: HandleDef | null;
+  /** Where the pointer was, in flow units. */
+  to: XY;
+}
+
+/** Look of the line drawn while a connection is being made. Colours are CSS colours or RGBA tuples. */
+export interface ConnectionLineStyle {
+  /** Default light grey. */
+  stroke?: ColorInput | undefined;
+  /** In flow units. Default 1. */
+  strokeWidth?: number | undefined;
+  /** `[dash, gap]` in flow units. */
+  strokeDasharray?: readonly [number, number] | undefined;
+  /** Colour while over a handle that `isValidConnection` rejects. Default red. Thoth Flow extension. */
+  invalidStroke?: ColorInput | undefined;
+}
+
 export interface SelectionParams {
   nodes: FlowNode[];
   edges: FlowEdge[];
