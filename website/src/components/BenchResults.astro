@@ -1,0 +1,100 @@
+---
+/**
+ * The published lab results (website/src/data/benchmarks.json, written by
+ * `pnpm bench --publish`), one table per scenario group. Built at compile time.
+ */
+import { summarize, type LabReport } from '@examples/shared/lab/report'
+
+const files = import.meta.glob<{ default: LabReport }>('../data/benchmarks.json', { eager: true })
+const report = Object.values(files)[0]?.default ?? null
+
+const GROUPS = [
+  ['simple', 'Simple nodes'],
+  ['rich', 'Database tables'],
+  ['edges', 'Edge-heavy graphs'],
+  ['mixed', 'Mixed node types'],
+  ['drag', 'Continuous dragging'],
+  ['context-loss', 'GPU context loss'],
+] as const
+const rows = report ? summarize(report.results) : []
+const groupOf = (id: string) => report?.results.find((r) => r.id === id)?.group
+const env = report?.environment
+const browser = env ? (env.userAgent.match(/(Edg|Chrome|Firefox|Version)\/[\d.]+/g) ?? []).join(', ') : ''
+const when = env ? new Date(env.date).toISOString().slice(0, 10) : ''
+---
+
+{
+  report && env ? (
+    <div class="bench">
+      <p class="bench__env">
+        Measured {when} on {env.gpu ?? 'an unnamed GPU'}, {env.cores ?? '?'} CPU cores, {browser}. Canvas {env.canvas.width} × {env.canvas.height} CSS px
+        at device pixel ratio {Math.round(env.devicePixelRatio * 100) / 100}, {report.frames} frames per phase, Thoth Flow {env.library}
+        {env.commit ? ` (commit ${env.commit})` : ''}.{env.throttled ? ' This run was throttled; treat the timings with care.' : ''}
+      </p>
+      {GROUPS.map(([group, title]) => {
+        const list = rows.filter((r) => groupOf(r.id) === group)
+        return list.length ? (
+          <>
+            <h3>{title}</h3>
+            <div class="bench__scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Scenario</th>
+                    <th>Renderer</th>
+                    <th>Phase</th>
+                    <th>FPS</th>
+                    <th>Engine ms p50 / p95 / p99</th>
+                    <th>CPU</th>
+                    <th>Draw calls</th>
+                    <th>First frame</th>
+                    <th>Update</th>
+                    <th>Heap</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.map((r) => (
+                    <tr>
+                      <td>
+                        {r.nodes.toLocaleString('en-US')} nodes, {r.edges.toLocaleString('en-US')} edges
+                      </td>
+                      <td>{r.renderer}</td>
+                      <td>{r.phase}</td>
+                      <td>{r.fps}</td>
+                      <td>
+                        {r.p50} / {r.p95} / {r.p99}
+                      </td>
+                      <td>{r.cpu}</td>
+                      <td>{r.drawCalls.toLocaleString('en-US')}</td>
+                      <td>{r.initialRenderMs} ms</td>
+                      <td>{r.updateMs} ms</td>
+                      <td>{r.memoryMB === 'n/a' ? 'n/a' : `${r.memoryMB} MB`}</td>
+                      <td>{r.note}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : null
+      })}
+    </div>
+  ) : (
+    <p>No published results yet. Run <code>pnpm bench --publish</code> to create them.</p>
+  )
+}
+
+<style>
+  .bench__env {
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-sm);
+  }
+  .bench__scroll {
+    overflow-x: auto;
+  }
+  .bench table {
+    font-size: var(--sl-text-xs);
+    white-space: nowrap;
+  }
+</style>

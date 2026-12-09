@@ -31,8 +31,8 @@ many; it takes new versions from npm like everyone else.
 - Every feature works on both renderers (WebGL2 and Canvas 2D) and in every wrapper (React, Vue, Svelte,
   `<thoth-flow>`).
 - **Performance:** nothing new in the idle frame; do work when data or positions change and cache it, not
-  per frame; a diagram that does not use a feature pays nothing for it. Check frame stats (`onFrame`) at
-  10,000 nodes before and after engine changes.
+  per frame; a diagram that does not use a feature pays nothing for it. Compare `pnpm bench` before and
+  after engine changes.
 - **Compatibility:** the package has real users. Within a minor version, changes are additive: no default
   changes and no renamed or removed API. Breaking changes need a changeset that says so and a migration note.
 - Every framework is an optional peer dependency. Do not add runtime dependencies to the package.
@@ -42,5 +42,8 @@ many; it takes new versions from npm like everyone else.
 
 - `pnpm check`: type-check, lint, unit tests, build, publint and attw. Run before finishing.
 - `pnpm run examples:build`, `pnpm run docs:build`: build the examples and the site (needs `pnpm build` first).
+- `pnpm bench` (`--all`, `--scenarios=a,b`, `--frames=N`, `--publish`): the performance lab in the local Chrome or Edge;
+  results go to `bench-results/` (git-ignored). Scenarios live in `examples/shared/src/lab`; `--publish` updates the
+  website's Benchmarks page. Run it before and after engine changes.
 - Browser-check behaviour changes in the examples (`pnpm --filter @examples/<name> dev`), on WebGL2 and on
   the Canvas 2D fallback.

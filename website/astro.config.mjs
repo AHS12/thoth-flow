@@ -83,7 +83,7 @@ export default defineConfig({
           items: ['frameworks/react', 'frameworks/vue', 'frameworks/svelte', 'frameworks/web-component', 'frameworks/custom-wrapper'],
         },
         { label: 'Reference', items: ['reference/api', 'reference/xy-flow-differences'] },
-        { label: 'Playground', items: ['playground'] },
+        { label: 'Playground', items: ['playground', 'benchmarks'] },
       ],
     }),
   ],

@@ -1,0 +1,78 @@
+---
+title: 'Benchmarks: a reproducible performance lab'
+sidebar:
+  label: Benchmarks
+description: How Thoth Flow is measured, the results on our machine, and how to run the same lab in your browser or from the command line.
+tableOfContents: true
+---
+
+import BenchResults from '@components/BenchResults.astro'
+import LabRunner from '@components/LabRunner.astro'
+
+Performance claims are only worth something if you can check them. The lab below is the one we use: seeded datasets, a fixed scenario list, the public API only, and the library's own frame statistics. You can run every scenario in your browser on this page, or from the command line, and compare.
+
+## What is measured
+
+| Scenario | Sizes | What it shows |
+| --- | --- | --- |
+| Simple nodes | 1K, 5K, 10K, 20K | A box and one line of text per node: the floor of what drawing costs |
+| Database tables | 500, 1K, 5K | Rich nodes: shadows, a header, typed rows, handles (the [playground](/playground/)'s schema scene) |
+| Edge-heavy graphs | 10K, 50K, 100K edges | One node per ten edges, linked to nearby nodes as real dense graphs are |
+| Mixed node types | 5K, 10K | Boxes, workflow steps, tables and org cards on one canvas |
+| Continuous dragging | 1K, 5K | 50 selected tables dragged with pointer events, through the normal drag path |
+| GPU context loss | 5K tables | The WebGL context is lost on purpose and restored; time until a full frame is back |
+| Canvas 2D fallback | every scenario above | The same runs on the CPU renderer used when a device has no GPU |
+
+Every view scenario runs four phases, one step per displayed frame: **idle** (redraw without changes), **pan** and **zoom** with the whole graph in view (the worst case), and **detail pan** at 100 % zoom, where every node draws its full text.
+
+| Metric | Meaning |
+| --- | --- |
+| FPS | Frames the browser displayed per second during the phase. Capped by the screen's refresh rate |
+| Engine ms p50 / p95 / p99 | CPU time the canvas spent drawing one frame (`onFrame`'s `frameMs`), as percentiles |
+| CPU | Main-thread busy share from the browser's own counters (command-line runs); in the page, the drawing share |
+| Draw calls | GPU draw calls per frame on WebGL2 (everything is one instanced draw); 2D drawing operations on Canvas 2D |
+| First frame | From the `mount()` call to the first frame on screen |
+| Update | `update({ nodes })` with 10 % of the nodes changed |
+| Heap | JS heap at the end of the run, dataset included (Chromium browsers only) |
+
+Each row in the tables shows the scenario's most demanding phase (the one with the highest p95).
+
+## Results on our machine
+
+<BenchResults />
+
+## What the numbers say
+
+- **One GPU draw call per frame,** at every size: nodes, edges and labels go to the GPU as one instanced draw.
+- **10,000 simple nodes all on screen:** 3.6 ms per frame (p50) on WebGL2, the full 165 Hz of the test screen. 20,000: 8.3 ms, 115 fps.
+- **5,000 database tables:** 2.7 ms per frame while zooming; dragging 50 of them among 5,000 costs 3.8 ms.
+- **Context loss:** after the GPU context is lost and restored, the full diagram is back in 13 ms, still on WebGL2.
+- **The Canvas 2D fallback** costs 2 to 10 times more CPU per frame, but stays above 60 fps up to 10,000 simple nodes or 5,000 tables, so devices without a GPU still get a usable canvas.
+- **Known weak spot: very many edges all in view.** 100,000 edges on screen at once take 42 ms per frame on WebGL2 (23 fps), because every edge corner is drawn as a short curve. Simplifying edges when zoomed far out is the next engine change this lab will measure.
+
+## Run it in your browser
+
+The quick set runs the smallest size of each scenario on both renderers, with 40 frames per phase. Results stay in your browser; copy them as Markdown or download the JSON to share them.
+
+<LabRunner />
+
+## Run it from the command line
+
+```sh
+pnpm bench                 # the quick set
+pnpm bench --all           # every scenario
+pnpm bench --scenarios=simple-20K-webgl2,edges-100K-canvas2d --frames=240
+```
+
+`pnpm bench` builds the package and the lab (`examples/lab`), opens it in the Chrome, Edge, Brave or Chromium installed on your machine (set `CHROME_PATH` to pick one), and writes a JSON file and a Markdown table to `bench-results/`. It switches off the browser's background throttling, so a covered window does not slow the run, and reads the main thread's CPU time and the JS heap from the browser's own counters for every phase. It needs no extra packages: the browser is driven over its DevTools protocol.
+
+The lab app also runs on its own: `pnpm --filter @examples/lab dev` and open it, pick scenarios, press Run.
+
+## Reading the numbers
+
+- **Engine ms is the number to compare between libraries and machines.** FPS stops at the screen's refresh rate, so two fast results both read 60 or 120; engine time shows the headroom left.
+- **p95 includes warm-up.** The first frames of a phase rasterise text that was not on screen before; a few slow frames at the start are expected.
+- **Draw calls are the GPU story.** WebGL2 draws every node, edge and label of a frame in one instanced call. The Canvas 2D fallback issues one operation per primitive, which is why it costs more CPU.
+- **Memory is the JS heap only**, and includes the generated dataset. GPU buffers and the text atlas live outside it.
+- **CPU near 100 % in the idle phase is by design:** that phase forces a full redraw every frame. A real idle canvas draws nothing until something changes.
+- **Results differ between machines.** That is the point of publishing the lab: run it on yours.

@@ -14,4 +14,11 @@ export default tseslint.config(
       "no-restricted-imports": ["error", { patterns: [{ group: ["../../*"], message: "Import only from inside src/." }] }],
     },
   },
+  {
+    // Node scripts (pnpm bench): Node's globals, plus the WebSocket and fetch Node 24 has built in.
+    files: ["scripts/**/*.mjs"],
+    languageOptions: {
+      globals: { process: "readonly", console: "readonly", setTimeout: "readonly", fetch: "readonly", WebSocket: "readonly", URL: "readonly" },
+    },
+  },
 );

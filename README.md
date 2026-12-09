@@ -45,6 +45,7 @@ Coming from React Flow? Your nodes, edges and `applyNodeChanges` handlers carry 
 - **Limits:** keep nodes inside an area or on screen (`nodeExtent: "viewport"`), keep the view inside an area.
 - **Minimap, controls, panels and node toolbars;** dot, line and cross backgrounds.
 - **PNG and SVG export** of the whole diagram.
+- **Measured in the open:** a [performance lab](https://thoth-flow.ahs12.xyz/benchmarks/) you can run in your browser or with `pnpm bench`.
 
 ## Used by
 
