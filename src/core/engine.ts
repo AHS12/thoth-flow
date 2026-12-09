@@ -17,6 +17,7 @@ import {
   type EdgeControl,
   type EdgeControlDrag,
   type ColorInput,
+  type CoordinateExtent,
   type EdgeGeometry,
   type EdgeMarker,
   type EdgeMarkerType,
@@ -255,6 +256,13 @@ export interface EngineOptions {
   zoomActivationKeyCode: KeyCode | null;
   /** Deletes the selected nodes and edges. */
   deleteKeyCode: KeyCode | null;
+  /**
+   * Where nodes may be dragged or resized to: a flow-space rectangle, or "viewport"
+   * to keep them inside the visible part of the canvas (a Thoth Flow extension).
+   */
+  nodeExtent: CoordinateExtent | "viewport" | null;
+  /** Where the view may go, in flow units. */
+  translateExtent: CoordinateExtent | null;
 }
 
 /** A key name (`KeyboardEvent.key` or `.code`, e.g. "Delete", "Space", "Shift") or a list of alternatives. */
@@ -289,7 +297,35 @@ const DEFAULT_OPTIONS: EngineOptions = {
   panActivationKeyCode: "Space",
   zoomActivationKeyCode: ["Meta", "Control"],
   deleteKeyCode: ["Backspace", "Delete"],
+  nodeExtent: null,
+  translateExtent: null,
 };
+
+/** A limit as edges, every one optional (±Infinity). */
+interface Bounds {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+const UNBOUNDED: Bounds = { x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity };
+
+function boundsOfExtent(extent: CoordinateExtent): Bounds {
+  return { x0: extent[0][0], y0: extent[0][1], x1: extent[1][0], y1: extent[1][1] };
+}
+
+function intersect(a: Bounds, b: Bounds): Bounds {
+  return { x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) };
+}
+
+/** Clamps a move so a box spanning [lo, hi] stays within [min, max]; a box wider than the room keeps its start edge in. */
+function clampMove(move: number, lo: number, hi: number, min: number, max: number): number {
+  const least = min - lo;
+  const most = max - hi;
+  if (least > most) return least;
+  return Math.min(most, Math.max(least, move));
+}
 
 const MODIFIERS: Record<string, "shiftKey" | "ctrlKey" | "metaKey" | "altKey"> = { Shift: "shiftKey", Control: "ctrlKey", Meta: "metaKey", Alt: "altKey" };
 
@@ -361,7 +397,14 @@ interface Press {
   panKey: boolean;
   nodeIndex: number;
   edge: FlowEdge | null;
-  drag?: { primary: string; starts: Map<string, XY> };
+  drag?: {
+    primary: string;
+    starts: Map<string, XY>;
+    /** Box around the dragged nodes at the start, for clamping the group as one block. */
+    box: Bounds;
+    /** Moves allowed by the nodes' own `extent`s, as a range of dx and dy; null when none has one. */
+    own: Bounds | null;
+  };
   resize?: { id: string; dirX: number; dirY: number; x: number; y: number; w: number; h: number; spec: ResizeSpec; sin: number; cos: number };
   control?: { edge: FlowEdge; controlId: string; labelX: number; labelY: number };
   connect?: { nodeId: string; handle: HandleDef; to: XY; target: { nodeId: string; handle: HandleDef } | null };
@@ -513,6 +556,7 @@ export class Engine {
       // disagree (browser device emulation, some zoom levels); trusting the latter would draw the
       // scene too large or too small for the buffer.
       this.dpr = this.deviceWidth / this.cssWidth;
+      if (this.options.translateExtent) this.reclampViewport();
       this.requestRender();
     });
     try {
@@ -529,7 +573,9 @@ export class Engine {
   }
 
   setOptions(options: Partial<EngineOptions>): void {
+    const extent = this.options.translateExtent;
     this.options = { ...this.options, ...options };
+    if (this.options.translateExtent !== extent) this.reclampViewport();
     this.requestRender();
   }
 
@@ -861,7 +907,33 @@ export class Engine {
     return Math.min(this.options.maxZoom, Math.max(this.options.minZoom, zoom));
   }
 
+  /**
+   * Keeps the visible area inside `translateExtent`. On an axis where the extent is
+   * smaller than the view, the extent is centred instead of pinned to one edge.
+   */
+  private clampViewport(v: Viewport): Viewport {
+    const extent = this.options.translateExtent;
+    if (!extent) return v;
+    const z = v.zoom;
+    const axis = (pos: number, size: number, lo: number, hi: number) => {
+      const most = -lo * z;
+      const least = size - hi * z;
+      if (least > most) return (least + most) / 2;
+      return Math.min(most, Math.max(least, pos));
+    };
+    const x = axis(v.x, this.cssWidth, extent[0][0], extent[1][0]);
+    const y = axis(v.y, this.cssHeight, extent[0][1], extent[1][1]);
+    return x === v.x && y === v.y ? v : { x, y, zoom: z };
+  }
+
+  /** Re-applies the view limits after the canvas or the limits changed. */
+  private reclampViewport(): void {
+    const clamped = this.clampViewport(this.viewport);
+    if (clamped !== this.viewport) this.applyViewport(clamped);
+  }
+
   private applyViewport(next: Viewport): void {
+    next = this.clampViewport(next);
     if (next.zoom !== this.viewport.zoom) this.lastZoomChange = performance.now();
     this.viewport = next;
     this.callbacks.onViewportChange?.({ ...next });
@@ -1353,12 +1425,29 @@ export class Engine {
         }
         const ids = this.selNodes.has(node.id) ? [...this.selNodes] : [node.id];
         const starts = new Map<string, XY>();
+        const box: Bounds = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+        let own: Bounds | null = null;
         for (const id of ids) {
           const i = this.nodeIndex.get(id);
           if (i === undefined || (this.nodes[i] as FlowNode).draggable === false) continue;
-          starts.set(id, { x: this.nodeX(i), y: this.nodeY(i) });
+          const x = this.nodeX(i);
+          const y = this.nodeY(i);
+          const w = this.nodeW(i);
+          const h = this.nodeH(i);
+          starts.set(id, { x, y });
+          box.x0 = Math.min(box.x0, x);
+          box.y0 = Math.min(box.y0, y);
+          box.x1 = Math.max(box.x1, x + w);
+          box.y1 = Math.max(box.y1, y + h);
+          const extent = (this.nodes[i] as FlowNode).extent;
+          if (extent) {
+            // The moves that keep this node inside its own extent.
+            const b = boundsOfExtent(extent);
+            const range = { x0: b.x0 - x, y0: b.y0 - y, x1: b.x1 - (x + w), y1: b.y1 - (y + h) };
+            own = own ? intersect(own, range) : range;
+          }
         }
-        press.drag = { primary: node.id, starts };
+        press.drag = { primary: node.id, starts, box, own };
         press.mode = "drag";
         this.callbacks.onNodeDragStart?.(event, this.liveNode(press.nodeIndex), this.nodesOf(starts.keys()));
       } else if (node && press.button === 0) {
@@ -1423,8 +1512,9 @@ export class Engine {
         x = Math.round(x / snap[0]) * snap[0];
         y = Math.round(y / snap[1]) * snap[1];
       }
-      const moveX = x - start.x;
-      const moveY = y - start.y;
+      const move = this.clampDrag(press.drag, x - start.x, y - start.y);
+      const moveX = move.x;
+      const moveY = move.y;
       for (const [id, origin] of press.drag.starts) this.overrides.set(id, { x: origin.x + moveX, y: origin.y + moveY });
       const primary = this.nodeIndex.get(press.drag.primary);
       if (primary !== undefined) this.callbacks.onNodeDrag?.(event, this.liveNode(primary), this.nodesOf(press.drag.starts.keys()));
@@ -1465,6 +1555,20 @@ export class Engine {
         h = Math.max(r.spec.minHeight, r.h - fy);
         y = r.y + (r.h - h);
       }
+      const limit = this.nodeLimit(r.id);
+      if (limit) {
+        // Only the edges being dragged move, so only they are held back; the minimum size still wins.
+        if (r.dirX === 1) w = Math.max(r.spec.minWidth, Math.min(w, limit.x1 - x));
+        if (r.dirX === -1 && x < limit.x0) {
+          x = limit.x0;
+          w = Math.max(r.spec.minWidth, r.x + r.w - x);
+        }
+        if (r.dirY === 1) h = Math.max(r.spec.minHeight, Math.min(h, limit.y1 - y));
+        if (r.dirY === -1 && y < limit.y0) {
+          y = limit.y0;
+          h = Math.max(r.spec.minHeight, r.y + r.h - y);
+        }
+      }
       this.overrides.set(r.id, { x, y, w, h });
       this.requestRender();
     } else if (press.mode === "control" && press.control) {
@@ -1476,10 +1580,55 @@ export class Engine {
     }
   }
 
+  /** The visible part of the canvas, in flow units. */
+  private visibleBounds(): Bounds {
+    const { x, y, zoom } = this.viewport;
+    return { x0: -x / zoom, y0: -y / zoom, x1: (this.cssWidth - x) / zoom, y1: (this.cssHeight - y) / zoom };
+  }
+
+  /** Where a node may go: the flow's `nodeExtent` narrowed by the node's own `extent`. Null when unlimited. */
+  private nodeLimit(id: string): Bounds | null {
+    const flow = this.options.nodeExtent;
+    const i = this.nodeIndex.get(id);
+    const own = i === undefined ? undefined : (this.nodes[i] as FlowNode).extent;
+    if (!flow && !own) return null;
+    let limit = flow === "viewport" ? this.visibleBounds() : flow ? boundsOfExtent(flow) : UNBOUNDED;
+    if (own) limit = intersect(limit, boundsOfExtent(own));
+    return limit;
+  }
+
+  /**
+   * Holds a drag inside the limits. The flow's `nodeExtent` applies to the box around
+   * every dragged node, so a selection stops as one block and keeps its shape (XY Flow
+   * clamps each node on its own). Nodes' own extents narrow the allowed move further.
+   */
+  private clampDrag(drag: NonNullable<Press["drag"]>, mx: number, my: number): XY {
+    const flow = this.options.nodeExtent;
+    if (flow) {
+      let limit: Bounds;
+      if (flow === "viewport") {
+        // Nodes already partly off screen at the start may stay there, but never go further out.
+        const visible = this.visibleBounds();
+        const b = drag.box;
+        limit = { x0: Math.min(visible.x0, b.x0), y0: Math.min(visible.y0, b.y0), x1: Math.max(visible.x1, b.x1), y1: Math.max(visible.y1, b.y1) };
+      } else {
+        limit = boundsOfExtent(flow);
+      }
+      mx = clampMove(mx, drag.box.x0, drag.box.x1, limit.x0, limit.x1);
+      my = clampMove(my, drag.box.y0, drag.box.y1, limit.y0, limit.y1);
+    }
+    if (drag.own) {
+      mx = drag.own.x0 > drag.own.x1 ? drag.own.x0 : Math.min(drag.own.x1, Math.max(drag.own.x0, mx));
+      my = drag.own.y0 > drag.own.y1 ? drag.own.y0 : Math.min(drag.own.y1, Math.max(drag.own.y0, my));
+    }
+    return { x: mx, y: my };
+  }
+
   /** Whether a gesture of this kind should scroll the view near the edge. */
   private autoPans(press: Press): boolean {
     const o = this.options;
-    return (press.mode === "drag" && o.autoPanOnNodeDrag) || (press.mode === "connect" && o.autoPanOnConnect) || (press.mode === "box" && o.autoPanOnSelect);
+    // A drag held inside the visible area must not move that area: the two would chase each other.
+    return (press.mode === "drag" && o.autoPanOnNodeDrag && o.nodeExtent !== "viewport") || (press.mode === "connect" && o.autoPanOnConnect) || (press.mode === "box" && o.autoPanOnSelect);
   }
 
   /** Pan velocity (CSS px per frame) for a pointer near the canvas edge; zero away from it. */

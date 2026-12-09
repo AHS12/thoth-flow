@@ -33,6 +33,8 @@ const rendererParam = params.get("renderer") === "canvas2d" ? "canvas2d" : "webg
 const background = { gap: 20, size: 1.5, color: "#cbd5e1" };
 const PATHS: readonly EdgePathType[] = ["smoothstep", "step", "straight", "bezier", "simplebezier"];
 const MARKERS = ["none", "arrow", "arrowclosed"] as const;
+/** A fixed area for the "Fence" toggle: nodes and the view stay inside it. */
+const FENCE = [[0, 0], [3000, 3000]] as const;
 
 /** Applies the feature toggles to edges once per toggle, so edge objects stay stable between changes. */
 function decorateEdges(edges: FlowEdge[], labels: boolean, marker: (typeof MARKERS)[number]): FlowEdge[] {
@@ -64,6 +66,10 @@ export function App() {
   const [headerDrag, setHeaderDrag] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [autoPan, setAutoPan] = useState(true);
+
+  // 0.4.0 feature toggles.
+  const [keepInView, setKeepInView] = useState(false);
+  const [fence, setFence] = useState(false);
 
   const load = (count: number) => {
     const graph = createGraph(count);
@@ -165,6 +171,10 @@ export function App() {
         <button onClick={centerFirst}>Center first</button>
         <span className="stats">{log}</span>
       </div>
+      <div className="toolbar">
+        <button aria-pressed={keepInView} onClick={() => setKeepInView(!keepInView)}>Keep nodes in view</button>
+        <button aria-pressed={fence} onClick={() => setFence(!fence)}>Fence 0..3000</button>
+      </div>
       <div className="canvas">
         {error ? (
           <p className="fallback">The GPU canvas could not start: {error}</p>
@@ -183,6 +193,8 @@ export function App() {
             autoPanOnNodeDrag={autoPan}
             autoPanOnConnect={autoPan}
             autoPanOnSelect={autoPan}
+            nodeExtent={keepInView ? "viewport" : fence ? FENCE : undefined}
+            translateExtent={fence ? FENCE : undefined}
             renderer={rendererParam}
             onInit={(instance) => {
               window.thothFlow = instance;

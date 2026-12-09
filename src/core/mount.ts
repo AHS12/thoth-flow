@@ -10,6 +10,7 @@ import { Controls, type ControlsOptions } from "./controls";
 import { MiniMap, type MiniMapOptions } from "./minimap";
 import type {
   Connection,
+  CoordinateExtent,
   DeleteElements,
   EdgeChange,
   EdgeControlDrag,
@@ -98,6 +99,19 @@ export interface FlowOptions extends FlowCallbacks {
   edgeTypes: EdgeRenderers;
   /** Read once, at mount. */
   defaultViewport?: Viewport | undefined;
+  /**
+   * Controlled viewport. Whenever this value changes, the canvas moves there. In between,
+   * the user can still pan and zoom and `onViewportChange` reports it, so the view never
+   * lags behind the pointer waiting for the host. Also used as the starting viewport.
+   */
+  viewport?: Viewport | undefined;
+  /**
+   * Where nodes may be dragged or resized to, as `[[left, top], [right, bottom]]` in flow
+   * units, or "viewport" to keep them inside the visible part of the canvas.
+   */
+  nodeExtent?: CoordinateExtent | "viewport" | undefined;
+  /** Where the view may pan to, as `[[left, top], [right, bottom]]` in flow units. */
+  translateExtent?: CoordinateExtent | undefined;
   /** Fit all nodes at mount when no `defaultViewport` is given. Default true. Read once. */
   fitView?: boolean | undefined;
   minZoom?: number | undefined;
@@ -198,6 +212,9 @@ export interface FlowHandle extends FlowInstance {
  */
 export const FLOW_OPTION_KEYS = [
   "nodes",
+  "viewport",
+  "nodeExtent",
+  "translateExtent",
   "edges",
   "nodeTypes",
   "edgeTypes",
@@ -275,6 +292,8 @@ const NO_STATS: FrameStats = { frameMs: 0, instances: 0, visibleNodes: 0, visibl
 const ORIGIN: Viewport = { x: 0, y: 0, zoom: 1 };
 
 const ENGINE_OPTION_KEYS = [
+  "nodeExtent",
+  "translateExtent",
   "minZoom",
   "maxZoom",
   "panOnDrag",
@@ -440,6 +459,8 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     zoomActivationKeyCode: o.zoomActivationKeyCode === undefined ? ["Meta", "Control"] : o.zoomActivationKeyCode,
     deleteKeyCode: o.deleteKeyCode === undefined ? ["Backspace", "Delete"] : o.deleteKeyCode,
     edgeLabelMinZoom: o.edgeLabelMinZoom ?? 0.3,
+    nodeExtent: o.nodeExtent ?? null,
+    translateExtent: o.translateExtent ?? null,
   });
 
   const callbacks: EngineCallbacks = {
@@ -550,6 +571,12 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
       if (ENGINE_OPTION_KEYS.some((key) => current[key] !== prev[key])) {
         engine.setOptions(engineOptions(current));
       }
+      // A controlled viewport is applied when it changes; the host echoing back what the canvas reported is a no-op.
+      const view = current.viewport;
+      if (view && (!prev.viewport || view.x !== prev.viewport.x || view.y !== prev.viewport.y || view.zoom !== prev.viewport.zoom)) {
+        const shown = engine.getViewport();
+        if (view.x !== shown.x || view.y !== shown.y || view.zoom !== shown.zoom) engine.setViewport(view);
+      }
       if (current.background !== prev.background) engine.requestRender();
       if (current.minimap !== prev.minimap) syncMiniMap();
       if (current.controls !== prev.controls) syncControls();
@@ -628,8 +655,9 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
   syncMiniMap();
   syncControls();
   if (started.renderer === "webgl2" || current.renderer === "canvas2d") configure(started);
-  if (current.defaultViewport) {
-    started.setViewport(current.defaultViewport);
+  const initialViewport = current.viewport ?? current.defaultViewport;
+  if (initialViewport) {
+    started.setViewport(initialViewport);
   } else if (current.fitView !== false) {
     // Wait a frame so the canvas has been measured.
     requestAnimationFrame(() => requestAnimationFrame(() => engine === started && started.fitView()));

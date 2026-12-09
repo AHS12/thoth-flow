@@ -20,6 +20,9 @@ export interface Viewport {
 
 export type Side = "left" | "right" | "top" | "bottom";
 
+/** A rectangle as two corners, `[[left, top], [right, bottom]]` in flow units (XY Flow's `CoordinateExtent`). */
+export type CoordinateExtent = readonly [readonly [number, number], readonly [number, number]];
+
 /** Non-premultiplied colour, every channel 0..1. */
 export type RGBA = readonly [number, number, number, number];
 
@@ -42,6 +45,11 @@ export interface FlowNode {
    * node renderer's `hitRegion` (XY Flow takes a CSS selector here; a canvas has no DOM).
    */
   dragHandle?: string | undefined;
+  /**
+   * Where this node may be dragged or resized to. Narrows the flow's `nodeExtent`.
+   * Positions set in code are not clamped.
+   */
+  extent?: CoordinateExtent | undefined;
 }
 
 /** A colour as any CSS colour string or as an RGBA tuple. */
