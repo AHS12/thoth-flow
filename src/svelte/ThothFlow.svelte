@@ -42,9 +42,9 @@
       ...options,
       ...callbacks,
       viewport,
-      // Keeps `bind:viewport` current; the value coming back is then a no-op for the canvas.
+      // Keeps `bind:viewport` current, also when it started out empty; the value coming back is a no-op for the canvas.
       onViewportChange: (next) => {
-        if (viewport) viewport = next;
+        viewport = next;
         options.onViewportChange?.(next);
       },
       // Only consulted when the host passed one: without it a delete never waits.
