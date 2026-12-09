@@ -54,6 +54,7 @@ export default defineConfig({
       components: {
         Hero: './src/components/Hero.astro',
         SocialIcons: './src/components/SocialIcons.astro',
+        Search: './src/components/Search.astro',
       },
       editLink: { baseUrl: `${repoUrl}/edit/main/website/` },
       head: [

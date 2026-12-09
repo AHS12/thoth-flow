@@ -9,6 +9,8 @@ description: What works the same, what is deliberately different, and what is no
 
 Node, edge, change and connection shapes; `applyNodeChanges`, `applyEdgeChanges` and `addEdge`; prop and callback names; most instance methods (`fitView`, `setViewport`, `screenToFlowPosition`, ...).
 
+Every built-in edge path XY Flow has: `bezier`, `simplebezier`, `smoothstep`, `step` and `straight`, picked by the edge's `type` or by a renderer's `path`. Arrowheads (`markerStart`, `markerEnd`) and edge labels too. See [Edge paths, arrowheads and labels](/concepts/edges/).
+
 ## Deliberately different
 
 - **`nodeTypes` and `edgeTypes` hold renderers, not components.** See [Node renderers](/concepts/node-renderers/).
