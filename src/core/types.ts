@@ -115,6 +115,8 @@ export interface FlowEdge {
   labelBgBorderRadius?: number | undefined;
   markerStart?: EdgeMarkerType | EdgeMarker | undefined;
   markerEnd?: EdgeMarkerType | EdgeMarker | undefined;
+  /** Width of the invisible band around the line that reacts to the pointer, in CSS px. Default 12. */
+  interactionWidth?: number | undefined;
 }
 
 /** Same shape as XY Flow's NodePositionChange. */
@@ -147,8 +149,28 @@ export interface RemoveChange {
   type: "remove";
 }
 
-export type NodeChange = NodePositionChange | NodeDimensionChange | SelectionChange | RemoveChange;
-export type EdgeChange = SelectionChange | RemoveChange;
+/** Same shape as XY Flow's NodeAddChange / EdgeAddChange: inserts `item` at `index`, or appends it. */
+export interface AddChange<T> {
+  type: "add";
+  item: T;
+  index?: number | undefined;
+}
+
+/** Same shape as XY Flow's NodeReplaceChange / EdgeReplaceChange: swaps the element with this id for `item`. */
+export interface ReplaceChange<T> {
+  id: string;
+  type: "replace";
+  item: T;
+}
+
+export type NodeChange<N extends FlowNode = FlowNode> =
+  | NodePositionChange
+  | NodeDimensionChange
+  | SelectionChange
+  | RemoveChange
+  | AddChange<N>
+  | ReplaceChange<N>;
+export type EdgeChange<E extends FlowEdge = FlowEdge> = SelectionChange | RemoveChange | AddChange<E> | ReplaceChange<E>;
 
 /** What a delete removes; `onBeforeDelete` may return a smaller set. */
 export interface DeleteElements {

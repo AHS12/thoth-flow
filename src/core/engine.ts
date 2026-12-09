@@ -76,6 +76,11 @@ interface EdgeCache {
   decorationSelected: boolean;
   /** Arrowheads in flow units, computed with the geometry; null when the edge has none. */
   markers: MarkerGeometry[] | null;
+  /** Bounding box of the path in flow units, so hit tests can skip far-away edges cheaply. */
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
 }
 
 interface MarkerGeometry {
@@ -316,7 +321,8 @@ const LOD_CHIP_PX = 14;
 const DRAG_THRESHOLD = 3;
 /** Distance from the canvas edge (CSS px) where auto-pan starts. */
 const AUTO_PAN_MARGIN = 40;
-const EDGE_HIT_PX = 6;
+/** Default `interactionWidth` of an edge, in CSS px (half of it on each side of the line). */
+const EDGE_HIT_WIDTH = 12;
 const DOUBLE_CLICK_MS = 300;
 /** Radius of a connection handle's hit area, in flow units (XY Flow handles are 10px wide). */
 const HANDLE_HIT = 6;
@@ -1114,13 +1120,17 @@ export class Engine {
   }
 
   private pickEdge(flow: XY): FlowEdge | null {
-    const limit = EDGE_HIT_PX / this.viewport.zoom;
+    const zoom = this.viewport.zoom;
     let best: FlowEdge | null = null;
-    let bestDistance = limit * limit;
+    // Distances relative to each edge's own reach, so a wide hit band never beats a closer thin one unfairly.
+    let bestScore = 1;
     for (const entry of this.visibleEdges) {
-      const d = distanceToPolylineSq(entry.geometry.points, flow.x, flow.y);
-      if (d <= bestDistance) {
-        bestDistance = d;
+      const reach = (entry.edge.interactionWidth ?? EDGE_HIT_WIDTH) / 2 / zoom;
+      // Box test first: most edges are nowhere near the pointer, and this skips the polyline walk.
+      if (flow.x < entry.minX - reach || flow.x > entry.maxX + reach || flow.y < entry.minY - reach || flow.y > entry.maxY + reach) continue;
+      const score = distanceToPolylineSq(entry.geometry.points, flow.x, flow.y) / (reach * reach);
+      if (score <= bestScore) {
+        bestScore = score;
         best = entry.edge;
       }
     }
@@ -2053,6 +2063,19 @@ export class Engine {
           ? { offset: typeof renderer.offset === "function" ? renderer.offset(edge) : renderer.offset }
           : {}),
       });
+      const pts = geometry.points;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (let i = 0; i < pts.length; i += 2) {
+        const px = pts[i] as number;
+        const py = pts[i + 1] as number;
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+      }
       entry = {
         source, target, sx, sy, tx, ty, edge, version: this.version,
         geometry,
@@ -2060,6 +2083,7 @@ export class Engine {
         controls: null,
         decorationSelected: false,
         markers: this.markersOf(edge, geometry),
+        minX, minY, maxX, maxY,
       };
       this.edgeCache.set(edge.id, entry);
     }
