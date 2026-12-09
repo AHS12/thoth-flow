@@ -48,6 +48,9 @@ function applyChanges<T extends { id: string }, C extends { type: string; id?: s
 }
 
 /** Returns a new node array with the changes applied. Unchanged nodes keep their identity. */
+// Two overloads so the node type is always taken from `nodes`, never widened by the changes.
+export function applyNodeChanges<N extends FlowNode>(changes: readonly NodeChange[], nodes: readonly N[]): N[];
+export function applyNodeChanges<N extends FlowNode>(changes: readonly NodeChange<N>[], nodes: readonly N[]): N[];
 export function applyNodeChanges<N extends FlowNode>(changes: readonly NodeChange<N>[] | readonly NodeChange[], nodes: readonly N[]): N[] {
   return applyChanges(changes as readonly NodeChange<N>[], nodes, (node, list) => {
     let next: N = { ...node };
@@ -69,6 +72,8 @@ export function applyNodeChanges<N extends FlowNode>(changes: readonly NodeChang
 }
 
 /** Returns a new edge array with the changes applied. Unchanged edges keep their identity. */
+export function applyEdgeChanges<E extends FlowEdge>(changes: readonly EdgeChange[], edges: readonly E[]): E[];
+export function applyEdgeChanges<E extends FlowEdge>(changes: readonly EdgeChange<E>[], edges: readonly E[]): E[];
 export function applyEdgeChanges<E extends FlowEdge>(changes: readonly EdgeChange<E>[] | readonly EdgeChange[], edges: readonly E[]): E[] {
   return applyChanges(changes as readonly EdgeChange<E>[], edges, (edge, list) => {
     let selected: boolean | undefined;
