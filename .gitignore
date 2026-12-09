@@ -14,3 +14,4 @@ bench-results/
 
 # Personal release notes, kept local
 RELEASING.md
+examples/lab/dist-*/

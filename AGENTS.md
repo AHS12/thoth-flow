@@ -42,7 +42,7 @@ many; it takes new versions from npm like everyone else.
 
 - `pnpm check`: type-check, lint, unit tests, build, publint and attw. Run before finishing.
 - `pnpm run examples:build`, `pnpm run docs:build`: build the examples and the site (needs `pnpm build` first).
-- `pnpm bench` (`--all`, `--scenarios=a,b`, `--frames=N`, `--publish`): the performance lab in the local Chrome or Edge;
+- `pnpm bench` (`--all`, `--scenarios=a,b`, `--frames=N`, `--publish`, `--lab=<dir> --label=<name>`): the performance lab in the local Chrome or Edge;
   results go to `bench-results/` (git-ignored). Scenarios live in `examples/shared/src/lab`; `--publish` updates the
   website's Benchmarks page. Run it before and after engine changes.
 - Browser-check behaviour changes in the examples (`pnpm --filter @examples/<name> dev`), on WebGL2 and on

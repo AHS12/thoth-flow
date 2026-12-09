@@ -24,13 +24,17 @@ import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const labDist = join(root, "examples", "lab", "dist");
+const labDistDefault = join(root, "examples", "lab", "dist");
+let labDist = labDistDefault;
 const args = Object.fromEntries(
   process.argv.slice(2).map((a) => {
     const [k, v] = a.replace(/^--/, "").split("=");
     return [k, v ?? true];
   }),
 );
+
+// --lab=<folder>: a lab built against another version (see examples/lab/vite.config.ts).
+if (typeof args.lab === "string") labDist = resolve(args.lab);
 
 /** Chrome first, then other Chromium browsers (Edge, Brave, Chromium): they speak the same DevTools protocol. */
 function findChrome() {
@@ -220,7 +224,7 @@ async function main() {
     const outDir = join(root, "bench-results");
     mkdirSync(outDir, { recursive: true });
     const stamp = report.environment.date.slice(0, 16).replace(/[:T]/g, "-");
-    const base = join(outDir, `${stamp}-${report.environment.library}`);
+    const base = join(outDir, `${stamp}-${report.environment.library}${typeof args.label === "string" ? `-${args.label}` : ""}`);
     writeFileSync(`${base}.json`, JSON.stringify(report, null, 2));
     writeFileSync(`${base}.md`, markdown);
     console.log(`\n${markdown}\nWrote ${base}.json and .md`);

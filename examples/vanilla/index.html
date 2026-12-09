@@ -11,6 +11,10 @@
         <strong>Thoth Flow · Web component</strong>
         <span id="sizes"></span>
         <button id="fit">Fit view</button>
+        <button id="keep" aria-pressed="false">Keep nodes in view</button>
+        <button id="undo" disabled>Undo</button>
+        <button id="redo" disabled>Redo</button>
+        <span id="zoom" class="stats zoom"></span>
         <a href="./fallback.html">Renderer fallback</a>
         <span class="spacer"></span>
         <span id="stats" class="stats"></span>
@@ -19,6 +23,8 @@
         <thoth-flow id="flow" style="position: absolute; inset: 0">
           <div class="hint">Drag nodes · Shift-drag to select · drag from a handle to connect</div>
           <div id="badge" slot="viewport" class="badge">start here</div>
+          <thoth-flow-panel position="top-right"><div class="badge">Panel · top-right</div></thoth-flow-panel>
+          <thoth-flow-node-toolbar id="toolbar" node-id="n0"><div class="badge">Toolbar for n0</div></thoth-flow-node-toolbar>
         </thoth-flow>
       </div>
     </div>
