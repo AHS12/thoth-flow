@@ -68,7 +68,7 @@ export interface RunEnvironment {
   /** True when animation frames were throttled (hidden tab or window): timings are not reliable. */
   throttled: boolean;
   /** Screen refresh rate in Hz, measured before the run: FPS can never be higher. */
-  refreshHz?: number;
+  refreshHz?: number | undefined;
   date: string;
   library: string;
   /** Git commit of the measured build, when the command-line runner knows it. */
@@ -155,7 +155,29 @@ class FrameLog {
   }
 }
 
+/** A gap between frames longer than this means the browser paused the page (locked screen, minimised window). */
+const STALL_MS = 1000;
+
+/**
+ * Runs a phase; when the browser paused the page during it, runs it again (up to twice)
+ * so one locked screen does not turn a 40 fps phase into 1.5 fps.
+ */
 async function runPhase(
+  name: string,
+  scenario: Scenario,
+  log: FrameLog,
+  frames: number,
+  step: (i: number) => void,
+  options: RunOptions,
+): Promise<PhaseResult> {
+  let result = await measurePhase(name, scenario, log, frames, step, options);
+  for (let attempt = 0; attempt < 2 && result.frameIntervalMs.max > STALL_MS; attempt++) {
+    result = await measurePhase(name, scenario, log, frames, step, options);
+  }
+  return result;
+}
+
+async function measurePhase(
   name: string,
   scenario: Scenario,
   log: FrameLog,
