@@ -123,6 +123,11 @@ export interface FlowEdge {
   labelBgBorderRadius?: number | undefined;
   markerStart?: EdgeMarkerType | EdgeMarker | undefined;
   markerEnd?: EdgeMarkerType | EdgeMarker | undefined;
+  /**
+   * Whether the ends of this edge can be dragged to other handles: `true` for both ends,
+   * or only "source" / "target". Overrides the flow's `edgesReconnectable`.
+   */
+  reconnectable?: boolean | "source" | "target" | undefined;
   /** Width of the invisible band around the line that reacts to the pointer, in CSS px. Default 12. */
   interactionWidth?: number | undefined;
 }

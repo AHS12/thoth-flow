@@ -3,6 +3,7 @@ import {
   addEdge,
   applyEdgeChanges,
   applyNodeChanges,
+  reconnectEdge,
   type Connection,
   type DeleteElements,
   type EdgeChange,
@@ -72,6 +73,7 @@ export function App() {
   const [fence, setFence] = useState(false);
   const [loose, setLoose] = useState(false);
   const [noSelfLinks, setNoSelfLinks] = useState(true);
+  const [reconnectable, setReconnectable] = useState(true);
 
   const load = (count: number) => {
     const graph = createGraph(count);
@@ -178,6 +180,7 @@ export function App() {
         <button aria-pressed={fence} onClick={() => setFence(!fence)}>Fence 0..3000</button>
         <button aria-pressed={loose} onClick={() => setLoose(!loose)}>Loose connections</button>
         <button aria-pressed={noSelfLinks} onClick={() => setNoSelfLinks(!noSelfLinks)}>Reject self-links</button>
+        <button aria-pressed={reconnectable} onClick={() => setReconnectable(!reconnectable)}>Reconnect edges</button>
       </div>
       <div className="canvas">
         {error ? (
@@ -200,6 +203,12 @@ export function App() {
             nodeExtent={keepInView ? "viewport" : fence ? FENCE : undefined}
             translateExtent={fence ? FENCE : undefined}
             connectionMode={loose ? "loose" : "strict"}
+            edgesReconnectable={reconnectable}
+            onReconnect={(oldEdge, connection) => setEdges((es) => reconnectEdge(oldEdge, connection, es))}
+            onReconnectEnd={(_event, edge, _end, state) => {
+              // Dropping an edge end on empty canvas deletes the edge, as in XY Flow's example.
+              if (!state.isValid && !state.toNode) setEdges((es) => es.filter((e) => e.id !== edge.id));
+            }}
             isValidConnection={noSelfLinks ? (c) => c.source !== c.target : undefined}
             connectionLineStyle={{ stroke: "#6366f1", strokeWidth: 1.5, strokeDasharray: [4, 3] }}
             onConnectEnd={(_event, state) =>

@@ -56,6 +56,12 @@ export interface FlowCallbacks {
    * not on every move. Rejected handles do not snap and do not call `onConnect`.
    */
   isValidConnection?: ((connection: Connection) => boolean) | undefined;
+  /** The end of an edge was picked up to be moved to another handle. */
+  onReconnectStart?: ((event: MouseEvent, edge: FlowEdge, handleType: "source" | "target") => void) | undefined;
+  /** An edge end was dropped on a handle: update the edge (`reconnectEdge` does it). */
+  onReconnect?: ((oldEdge: FlowEdge, newConnection: Connection) => void) | undefined;
+  /** A reconnection ended, on a handle or not; `state.isValid` says whether `onReconnect` ran. */
+  onReconnectEnd?: ((event: MouseEvent, edge: FlowEdge, handleType: "source" | "target", state: FinalConnectionState) => void) | undefined;
   /** `info` names the part of the node that was clicked (see `NodeRenderer.hitRegion`). */
   onNodeClick?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
   onNodeDoubleClick?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
@@ -147,6 +153,13 @@ export interface FlowOptions extends FlowCallbacks {
   /** Path of the line drawn while connecting. Default "smoothstep". */
   connectionLineType?: EdgePathType | undefined;
   connectionLineStyle?: ConnectionLineStyle | undefined;
+  /**
+   * Edge ends can be dragged to other handles. Default false, so existing apps see no
+   * change; each edge's `reconnectable` overrides it.
+   */
+  edgesReconnectable?: boolean | undefined;
+  /** How close (px) a press must be to an edge end to pick it up. Default 10. */
+  reconnectRadius?: number | undefined;
   /**
    * "props" (default) mirrors XY Flow: `node.selected` is the source of truth
    * and `select` changes are emitted. "internal" keeps the selection inside
@@ -254,6 +267,8 @@ export const FLOW_OPTION_KEYS = [
   "connectionLineType",
   "connectOnClick",
   "connectionMode",
+  "edgesReconnectable",
+  "reconnectRadius",
   "selectionMode",
   "boxSelectionMode",
   "nodeDragThreshold",
@@ -285,6 +300,9 @@ export const FLOW_CALLBACK_KEYS = [
   "onConnectStart",
   "onConnectEnd",
   "isValidConnection",
+  "onReconnectStart",
+  "onReconnect",
+  "onReconnectEnd",
   "onNodeClick",
   "onNodeDoubleClick",
   "onNodeDragStart",
@@ -337,6 +355,8 @@ const ENGINE_OPTION_KEYS = [
   "connectionLineType",
   "connectOnClick",
   "connectionMode",
+  "edgesReconnectable",
+  "reconnectRadius",
   "selectionMode",
   "boxSelectionMode",
   "nodeDragThreshold",
@@ -494,6 +514,8 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     connectOnClick: o.connectOnClick ?? true,
     connectionLineType: o.connectionLineType ?? "smoothstep",
     connectionLineStyle: o.connectionLineStyle ?? null,
+    edgesReconnectable: o.edgesReconnectable ?? false,
+    reconnectRadius: o.reconnectRadius ?? 10,
     nodeExtent: o.nodeExtent ?? null,
     translateExtent: o.translateExtent ?? null,
   });
@@ -507,6 +529,9 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     onConnectEnd: (event, state) => p().onConnectEnd?.(event, state),
     // Wrappers forward every callback, so "no answer" must mean "allowed".
     isValidConnection: (connection) => p().isValidConnection?.(connection) ?? true,
+    onReconnectStart: (event, edge, handleType) => p().onReconnectStart?.(event, edge, handleType),
+    onReconnect: (oldEdge, connection) => p().onReconnect?.(oldEdge, connection),
+    onReconnectEnd: (event, edge, handleType, state) => p().onReconnectEnd?.(event, edge, handleType, state),
     onNodeClick: (event, node, info) => p().onNodeClick?.(event, node, info),
     onNodeDoubleClick: (event, node, info) => p().onNodeDoubleClick?.(event, node, info),
     onNodeDragStart: (event, node, all) => p().onNodeDragStart?.(event, node, all),
