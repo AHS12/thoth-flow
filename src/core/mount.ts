@@ -11,6 +11,8 @@ import { MiniMap, type MiniMapOptions } from "./minimap";
 import { applyEdgeChanges, applyNodeChanges } from "./changes";
 import { diffById } from "./diff";
 import { History, type HistoryOptions, type HistoryState } from "./history";
+import { BackgroundPainter, type BackgroundOptions } from "./background";
+import { NodeToolbars, panelStyle, type NodeToolbarHandle, type NodeToolbarOptions, type PanelPosition } from "./overlays";
 import type {
   Connection,
   ConnectionLineStyle,
@@ -35,14 +37,7 @@ import type {
   Viewport,
 } from "./types";
 
-export interface BackgroundOptions {
-  /** Distance between dots in flow units. Default 20. */
-  gap?: number;
-  /** Dot diameter in flow units. Default 1. */
-  size?: number;
-  /** Any CSS colour. */
-  color: string;
-}
+export type { BackgroundOptions } from "./background";
 
 /** Event callbacks. Names and arguments follow `<ReactFlow>`. */
 export interface FlowCallbacks {
@@ -230,8 +225,11 @@ export interface FlowOptions extends FlowCallbacks {
   deleteKeyCode?: KeyCode | null | undefined;
   /** Edge labels and renderer decorations are skipped below this zoom. Default 0.3. */
   edgeLabelMinZoom?: number | undefined;
-  /** Dot grid drawn behind the canvas; `null` or omitted draws none. */
-  background?: BackgroundOptions | null | undefined;
+  /**
+   * Pattern behind the canvas: dots (default), lines or crosses; pass an array to stack
+   * several (for example a fine and a coarse grid). `null` or omitted draws none.
+   */
+  background?: BackgroundOptions | readonly BackgroundOptions[] | null | undefined;
   /**
    * "webgl2" (default) draws on the GPU and falls back to Canvas 2D by itself
    * when WebGL2 is unavailable. "canvas2d" forces the CPU fallback, for
@@ -261,6 +259,11 @@ export interface FlowHandle extends FlowInstance {
   readonly ready: boolean;
   /** "webgl2", "canvas2d" after a fallback, or null when nothing could start. */
   readonly renderer: RendererKind | null;
+  /**
+   * Keeps `element` (already in the overlay or anywhere inside the flow) next to a node,
+   * as XY Flow's `<NodeToolbar>` does. Framework wrappers use it for their `NodeToolbar`.
+   */
+  attachNodeToolbar(element: HTMLElement, options: NodeToolbarOptions): NodeToolbarHandle;
   /** Merges new options in. Pass only what changed. */
   update(options: Partial<FlowOptions>): void;
   /** Stops drawing, frees GPU memory and removes the created elements. */
@@ -506,23 +509,9 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     );
   };
 
-  const paintBackground = (viewport: Viewport) => {
-    const bg = p().background;
-    if (!bg) {
-      element.style.backgroundImage = "none";
-      return;
-    }
-    // XY Flow's dot background, done with one CSS gradient instead of DOM or GPU work.
-    const gap = (bg.gap ?? 20) * viewport.zoom;
-    if (gap < 6) {
-      element.style.backgroundImage = "none";
-      return;
-    }
-    const radius = Math.max(0.4, ((bg.size ?? 1) * viewport.zoom) / 2);
-    element.style.backgroundImage = `radial-gradient(circle, ${bg.color} ${radius - 0.25}px, transparent ${radius + 0.25}px)`;
-    element.style.backgroundSize = `${gap}px ${gap}px`;
-    element.style.backgroundPosition = `${viewport.x - gap / 2}px ${viewport.y - gap / 2}px`;
-  };
+  const background = new BackgroundPainter(element);
+  const toolbars = new NodeToolbars(() => engine);
+  const paintBackground = (viewport: Viewport) => background.paint(p().background, viewport);
 
   const engineOptions = (o: FlowOptions) => ({
     minZoom: o.minZoom ?? 0.01,
@@ -645,6 +634,7 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
       const dpr = window.devicePixelRatio || 1;
       viewportLayer.style.transform = `translate(${Math.round(viewport.x * dpr) / dpr}px, ${Math.round(viewport.y * dpr) / dpr}px) scale(${viewport.zoom})`;
       minimap?.draw();
+      if (toolbars.size) toolbars.draw();
       p().onFrame?.(stats);
     },
   };
@@ -799,6 +789,7 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
           return { ...edge, data: options?.replace ? next : { ...edge.data, ...next } };
         }),
       ),
+    attachNodeToolbar: (el, options) => toolbars.attach(el, options),
     undo: () => history?.undo() ?? false,
     redo: () => history?.redo() ?? false,
     canUndo: () => history?.canUndo() ?? false,
@@ -935,4 +926,17 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
   }
   current.onInit?.(handle);
   return handle;
+}
+
+/**
+ * Adds a panel pinned to a side or corner of the flow (XY Flow's `<Panel>`), for
+ * buttons, legends and the like. Put your content inside the returned element; remove
+ * it to take the panel away.
+ */
+export function createPanel(handle: FlowHandle, options: { position?: PanelPosition | undefined } = {}): HTMLDivElement {
+  const panel = document.createElement("div");
+  panel.className = "thoth-flow__panel";
+  panel.style.cssText = panelStyle(options.position);
+  handle.overlay.append(panel);
+  return panel;
 }

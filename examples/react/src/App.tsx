@@ -14,7 +14,7 @@ import {
   type FrameStats,
   type NodeChange,
 } from "thoth-flow";
-import { ThothFlow, ViewportPortal, type FlowInstance } from "thoth-flow/react";
+import { NodeToolbar, Panel, ThothFlow, ViewportPortal, type FlowInstance } from "thoth-flow/react";
 import { createGraph, edgeTypes, nodeTypes, runBench, SIZES, type BenchResult, type CardNode } from "@examples/shared";
 
 declare global {
@@ -31,7 +31,15 @@ const params = new URLSearchParams(location.search);
 const initialSize = Number(params.get("size")) || SIZES[0];
 const rendererParam = params.get("renderer") === "canvas2d" ? "canvas2d" : "webgl2";
 
-const background = { gap: 20, size: 1.5, color: "#cbd5e1" };
+const BACKGROUNDS = {
+  dots: { gap: 20, size: 1.5, color: "#cbd5e1" },
+  lines: [
+    { variant: "lines", gap: 20, color: "#eef2f7" },
+    { variant: "lines", gap: 100, color: "#dbe3ee" },
+  ],
+  cross: { variant: "cross", gap: 40, size: 8, color: "#cbd5e1" },
+} as const;
+type BackgroundKind = keyof typeof BACKGROUNDS;
 const PATHS: readonly EdgePathType[] = ["smoothstep", "step", "straight", "bezier", "simplebezier"];
 const MARKERS = ["none", "arrow", "arrowclosed"] as const;
 /** A fixed area for the "Fence" toggle: nodes and the view stay inside it. */
@@ -76,6 +84,7 @@ export function App() {
   const [reconnectable, setReconnectable] = useState(true);
   const [raiseEdges, setRaiseEdges] = useState(false);
   const [undoable, setUndoable] = useState({ canUndo: false, canRedo: false });
+  const [backgroundKind, setBackgroundKind] = useState<BackgroundKind>("dots");
 
   const load = (count: number) => {
     const graph = createGraph(count);
@@ -184,6 +193,11 @@ export function App() {
         <button aria-pressed={noSelfLinks} onClick={() => setNoSelfLinks(!noSelfLinks)}>Reject self-links</button>
         <button aria-pressed={reconnectable} onClick={() => setReconnectable(!reconnectable)}>Reconnect edges</button>
         <button aria-pressed={raiseEdges} onClick={() => setRaiseEdges(!raiseEdges)}>Raise selected edges</button>
+        <select aria-label="Background" value={backgroundKind} onChange={(e) => setBackgroundKind(e.target.value as BackgroundKind)}>
+          {Object.keys(BACKGROUNDS).map((k) => (
+            <option key={k}>{k}</option>
+          ))}
+        </select>
         <button disabled={!undoable.canUndo} onClick={() => flow.current?.undo()}>Undo</button>
         <button disabled={!undoable.canRedo} onClick={() => flow.current?.redo()}>Redo</button>
       </div>
@@ -197,7 +211,7 @@ export function App() {
             edges={edges}
             nodeTypes={nodeTypes}
             edgeTypes={flowEdgeTypes}
-            background={background}
+            background={BACKGROUNDS[backgroundKind]}
             minimap
             controls={controls}
             panOnScroll={panOnScroll}
@@ -236,6 +250,14 @@ export function App() {
             onFrame={onFrame}
             onError={(e) => setError(e.message)}
           >
+            <Panel position="top-right">
+              <div className="hint" style={{ position: "static" }}>Panel · top-right</div>
+            </Panel>
+            {first && (
+              <NodeToolbar nodeId={first.id}>
+                <div className="badge">Toolbar for {first.id}</div>
+              </NodeToolbar>
+            )}
             <div className="hint">Drag nodes · Shift-drag to select · Space-drag to pan · Delete removes the selection</div>
             {first && !first.hidden && (
               <ViewportPortal>

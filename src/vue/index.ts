@@ -23,6 +23,11 @@ import {
 } from "vue";
 import {
   mount,
+  panelStyle,
+  type NodeToolbarHandle,
+  type NodeToolbarOptions,
+  type PanelPosition,
+  type Side,
   type BackgroundOptions,
   type Connection,
   type ConnectionLineStyle,
@@ -104,7 +109,7 @@ export const ThothFlow = defineComponent({
     snapGrid: { type: Array as unknown as PropType<readonly [number, number]>, default: undefined },
     connectionRadius: { type: Number, default: undefined },
     selectionMode: { type: String as PropType<"props" | "internal">, default: undefined },
-    background: { type: Object as PropType<BackgroundOptions | null>, default: undefined },
+    background: { type: [Object, Array] as PropType<BackgroundOptions | readonly BackgroundOptions[] | null>, default: undefined },
     /** "webgl2" (default, falls back to Canvas 2D on its own) or "canvas2d" to force the fallback. Read once. */
     renderer: { type: String as PropType<RendererKind>, default: undefined },
     /** `true` or minimap options to show a minimap; off by default. */
@@ -318,6 +323,51 @@ export const ViewportPortal = defineComponent({
   },
 });
 
+/** Content pinned to a side or corner of the flow, like XY Flow's `<Panel>`. Use it inside `<ThothFlow>`. */
+export const Panel = defineComponent({
+  name: "Panel",
+  props: {
+    /** Default "top-left". */
+    position: { type: String as PropType<PanelPosition>, default: undefined },
+  },
+  setup(props, { slots }) {
+    return () => h("div", { class: "thoth-flow__panel", style: panelStyle(props.position) }, slots.default?.());
+  },
+});
+
+/**
+ * Content that follows a node, like XY Flow's `<NodeToolbar>`: shown while that node
+ * alone is selected unless `isVisible` says otherwise. Use it inside `<ThothFlow>`.
+ */
+export const NodeToolbar = defineComponent({
+  name: "NodeToolbar",
+  props: {
+    nodeId: { type: [String, Array] as PropType<string | readonly string[]>, required: true },
+    isVisible: { type: Boolean, default: undefined },
+    position: { type: String as PropType<Side>, default: undefined },
+    align: { type: String as PropType<"start" | "center" | "end">, default: undefined },
+    offset: { type: Number, default: undefined },
+  },
+  setup(props, { slots }) {
+    const handle = inject(HandleKey, null);
+    const element = shallowRef<HTMLDivElement | null>(null);
+    let toolbar: NodeToolbarHandle | null = null;
+    const options = (): NodeToolbarOptions => ({ nodeId: props.nodeId, isVisible: props.isVisible, position: props.position, align: props.align, offset: props.offset });
+    onMounted(() => {
+      if (handle?.value && element.value) toolbar = handle.value.attachNodeToolbar(element.value, options());
+    });
+    watch(
+      () => ({ ...props }),
+      () => toolbar?.update(options()),
+    );
+    onBeforeUnmount(() => {
+      toolbar?.destroy();
+      toolbar = null;
+    });
+    return () => h("div", { ref: element, class: "thoth-flow__node-toolbar" }, slots.default?.());
+  },
+});
+
 /** The canvas's imperative API, for components rendered inside `<ThothFlow>`. Null until it mounts. */
 export function useThothFlow(): ShallowRef<FlowInstance | null> {
   const handle = inject(HandleKey, null);
@@ -325,4 +375,4 @@ export function useThothFlow(): ShallowRef<FlowInstance | null> {
   return handle;
 }
 
-export type { FlowInstance, FlowOptions } from "thoth-flow";
+export type { FlowInstance, FlowOptions, NodeToolbarOptions, PanelPosition } from "thoth-flow";

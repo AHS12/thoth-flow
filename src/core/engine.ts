@@ -1251,6 +1251,20 @@ export class Engine {
     }
   }
 
+  /** Number of selected nodes; for overlays such as node toolbars. */
+  selectedNodeCount(): number {
+    return this.selNodes.size;
+  }
+
+  isNodeSelected(id: string): boolean {
+    return this.selNodes.has(id);
+  }
+
+  /** True while the user is dragging nodes. */
+  isDraggingNodes(): boolean {
+    return this.press?.mode === "drag";
+  }
+
   /** Size of the canvas in CSS pixels. */
   getSize(): { width: number; height: number } {
     return { width: this.cssWidth, height: this.cssHeight };

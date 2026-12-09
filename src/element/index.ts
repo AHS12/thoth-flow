@@ -9,7 +9,19 @@
  * screen space above the canvas; children with `slot="viewport"` pan and zoom
  * with the diagram.
  */
-import { FLOW_OPTION_KEYS, mount, type FlowCallbacks, type FlowHandle, type FlowInstance, type FlowOptions } from "thoth-flow";
+import {
+  FLOW_OPTION_KEYS,
+  mount,
+  panelStyle,
+  type FlowCallbacks,
+  type FlowHandle,
+  type FlowInstance,
+  type FlowOptions,
+  type NodeToolbarHandle,
+  type NodeToolbarOptions,
+  type PanelPosition,
+  type Side,
+} from "thoth-flow";
 
 /**
  * Callbacks that answer, so they are properties of the element and not events:
@@ -191,13 +203,85 @@ for (const key of DATA_KEYS) {
   });
 }
 
-if (typeof customElements !== "undefined" && !customElements.get("thoth-flow")) {
-  customElements.define("thoth-flow", ThothFlowElement);
+/**
+ * `<thoth-flow-panel position="top-right">`: content pinned to a side or corner, like
+ * XY Flow's `<Panel>`. Place it as a child of `<thoth-flow>`.
+ */
+export class ThothFlowPanelElement extends Base {
+  static get observedAttributes(): string[] {
+    return ["position"];
+  }
+
+  connectedCallback(): void {
+    this.style.cssText = panelStyle((this.getAttribute("position") ?? undefined) as PanelPosition | undefined);
+  }
+
+  attributeChangedCallback(): void {
+    if (this.isConnected) this.connectedCallback();
+  }
+}
+
+/**
+ * `<thoth-flow-node-toolbar node-id="a">`: content that follows a node, like XY Flow's
+ * `<NodeToolbar>`. Attributes: `node-id` (several separated by commas), `position`,
+ * `align`, `offset`, and `visible="true|false"` to override the default (shown while
+ * that node alone is selected). Place it as a child of `<thoth-flow>`.
+ */
+export class ThothFlowNodeToolbarElement extends Base {
+  static get observedAttributes(): string[] {
+    return ["node-id", "position", "align", "offset", "visible"];
+  }
+
+  private toolbar: NodeToolbarHandle | null = null;
+
+  private options(): NodeToolbarOptions {
+    const visible = this.getAttribute("visible");
+    const offset = this.getAttribute("offset");
+    return {
+      nodeId: (this.getAttribute("node-id") ?? "").split(",").map((id) => id.trim()).filter(Boolean),
+      isVisible: visible === null ? undefined : visible !== "false",
+      position: (this.getAttribute("position") ?? undefined) as Side | undefined,
+      align: (this.getAttribute("align") ?? undefined) as NodeToolbarOptions["align"],
+      offset: offset === null ? undefined : Number(offset),
+    };
+  }
+
+  connectedCallback(): void {
+    const flow = this.closest("thoth-flow") as ThothFlowElement | null;
+    if (!flow) return;
+    const attach = () => {
+      const handle = flow.instance as FlowHandle | null;
+      if (!handle || !this.isConnected || this.toolbar) return;
+      this.toolbar = handle.attachNodeToolbar(this, this.options());
+    };
+    // The flow starts a microtask after it is attached; wait for it when needed.
+    if (flow.instance) attach();
+    // "init" fires inside mount(), just before the flow keeps its handle.
+    else flow.addEventListener("init", () => queueMicrotask(attach), { once: true });
+    queueMicrotask(attach);
+  }
+
+  disconnectedCallback(): void {
+    this.toolbar?.destroy();
+    this.toolbar = null;
+  }
+
+  attributeChangedCallback(): void {
+    this.toolbar?.update(this.options());
+  }
+}
+
+if (typeof customElements !== "undefined") {
+  if (!customElements.get("thoth-flow")) customElements.define("thoth-flow", ThothFlowElement);
+  if (!customElements.get("thoth-flow-panel")) customElements.define("thoth-flow-panel", ThothFlowPanelElement);
+  if (!customElements.get("thoth-flow-node-toolbar")) customElements.define("thoth-flow-node-toolbar", ThothFlowNodeToolbarElement);
 }
 
 declare global {
   interface HTMLElementTagNameMap {
     "thoth-flow": ThothFlowElement;
+    "thoth-flow-panel": ThothFlowPanelElement;
+    "thoth-flow-node-toolbar": ThothFlowNodeToolbarElement;
   }
 }
 
