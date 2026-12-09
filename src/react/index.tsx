@@ -175,7 +175,7 @@ export const ThothFlow = forwardRef<FlowInstance, ThothFlowProps>(function Thoth
       toSvg: (opts) => h().toSvg(opts),
       redraw: () => handleRef.current?.redraw(),
       getStats: () =>
-        handleRef.current?.getStats() ?? { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: "webgl2" },
+        handleRef.current?.getStats() ?? { frameMs: 0, instances: 0, drawCalls: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: "webgl2" },
       getRenderer: () => handleRef.current?.getRenderer() ?? null,
       setNodes: (payload) => handleRef.current?.setNodes(payload),
       setEdges: (payload) => handleRef.current?.setEdges(payload),

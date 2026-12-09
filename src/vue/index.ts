@@ -284,7 +284,7 @@ export const ThothFlow = defineComponent({
       },
       redraw: () => call((x) => x.redraw(), undefined),
       getStats: () =>
-        call((x) => x.getStats(), { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: "webgl2" }),
+        call((x) => x.getStats(), { frameMs: 0, instances: 0, drawCalls: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: "webgl2" }),
       getRenderer: () => call((x) => x.getRenderer(), null),
       setNodes: (payload) => call((x) => x.setNodes(payload), undefined),
       setEdges: (payload) => call((x) => x.setEdges(payload), undefined),

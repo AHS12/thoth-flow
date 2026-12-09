@@ -606,7 +606,7 @@ export class Engine {
       }
     }
 
-    this.stats = { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: this.renderer };
+    this.stats = { frameMs: 0, instances: 0, drawCalls: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: this.renderer };
 
     canvas.addEventListener("pointerdown", this.onPointerDown);
     canvas.addEventListener("pointermove", this.onPointerMove);
@@ -2955,6 +2955,7 @@ export class Engine {
     this.stats = {
       frameMs: performance.now() - started,
       instances: this.batch.count,
+      drawCalls: this.batch.drawCalls,
       visibleNodes: visible.length,
       visibleEdges: this.visibleEdges.length,
       totalNodes: this.nodes.length,

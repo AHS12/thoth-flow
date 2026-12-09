@@ -370,7 +370,7 @@ export const FLOW_CALLBACK_KEYS = [
 ] as const satisfies readonly (keyof FlowCallbacks)[];
 
 const CONTEXT_RESTORE_GRACE_MS = 4000;
-const NO_STATS: FrameStats = { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: "webgl2" };
+const NO_STATS: FrameStats = { frameMs: 0, instances: 0, drawCalls: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: "webgl2" };
 const ORIGIN: Viewport = { x: 0, y: 0, zoom: 1 };
 
 const ENGINE_OPTION_KEYS = [

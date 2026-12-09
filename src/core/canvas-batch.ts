@@ -37,6 +37,7 @@ function roundedPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
 }
 
 export class CanvasBatch implements RenderBatch {
+  drawCalls = 0;
   data = new Float32Array(STRIDE * 4096);
   count = 0;
   /** Atlas cells re-coloured for text and icons drawn without a solid background. */
@@ -72,6 +73,8 @@ export class CanvasBatch implements RenderBatch {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, width, height);
+    // Each recorded primitive becomes one 2D drawing operation.
+    this.drawCalls = this.count;
 
     // Consecutive line segments with the same style become one path: far fewer stroke calls.
     let lineKey = "";

@@ -13,4 +13,5 @@ XY Flow parity, Tier 2, plus opt-in undo and redo. Everything is additive: no de
 - **Uncontrolled mode and data helpers:** `defaultNodes` / `defaultEdges`; instance `setNodes`, `setEdges`, `addNodes`, `addEdges`, `updateNode`, `updateNodeData`, `updateEdge`, `updateEdgeData`, `toObject`. Calls in one task are applied together and reach `onNodesChange` as `add` / `replace` / `remove` changes, which `applyNodeChanges` and `applyEdgeChanges` now handle.
 - **Undo and redo:** `history` (off by default), `undo()`, `redo()`, `canUndo()`, `canRedo()`, `clearHistory()`, `batch(fn)`, `onHistoryChange`, and the `undoKeyCode` / `redoKeyCode` keys. Steps store only what changed.
 - **Backgrounds:** `variant` `"dots"`, `"lines"` or `"cross"`, `gap` as `[x, y]`, `lineWidth`, `offset`, `bgColor`, and arrays to stack several.
+- **Frame stats:** `onFrame` and `getStats()` report `drawCalls` (1 per frame on WebGL2; one per primitive on Canvas 2D).
 - **Panel and NodeToolbar** in React, Vue and Svelte; `createPanel` and `handle.attachNodeToolbar` in the core; `<thoth-flow-panel>` and `<thoth-flow-node-toolbar>` for the web component.

@@ -73,7 +73,7 @@ Thoth Flow adds:
 | --- | --- |
 | `onFallback(error)` | When WebGL2 could not start or its context was lost for good, and the canvas switched to Canvas 2D |
 | `onError(error)` | When nothing can draw: neither WebGL2 nor Canvas 2D started |
-| `onFrame(stats)` | After every drawn frame, with node counts, frame time and the `renderer` in use |
+| `onFrame(stats)` | After every drawn frame, with node counts, frame time, `instances`, `drawCalls` and the `renderer` in use. See [Benchmarks](/benchmarks/) |
 | `onEdgeControlDrag(drag)` | While a control point from an edge renderer's `controls` is dragged |
 | `onInteractiveChange(interactive)` | When the [controls](/concepts/controls/) lock button is pressed |
 | `onHistoryChange({ canUndo, canRedo })` | When undo or redo becomes available or not. See [Undo and redo](/concepts/history/) |

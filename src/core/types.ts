@@ -468,6 +468,11 @@ export type RendererKind = "webgl2" | "canvas2d";
 export interface FrameStats {
   frameMs: number;
   instances: number;
+  /**
+   * Draw calls of the frame: 1 on WebGL2 (every primitive in one instanced draw), one
+   * per primitive on Canvas 2D.
+   */
+  drawCalls: number;
   visibleNodes: number;
   visibleEdges: number;
   totalNodes: number;
