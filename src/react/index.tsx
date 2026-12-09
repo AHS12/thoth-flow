@@ -97,6 +97,15 @@ export const ThothFlow = forwardRef<FlowInstance, ThothFlowProps>(function Thoth
       getStats: () =>
         handleRef.current?.getStats() ?? { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: "webgl2" },
       getRenderer: () => handleRef.current?.getRenderer() ?? null,
+      setNodes: (payload) => handleRef.current?.setNodes(payload),
+      setEdges: (payload) => handleRef.current?.setEdges(payload),
+      addNodes: (payload) => handleRef.current?.addNodes(payload),
+      addEdges: (payload) => handleRef.current?.addEdges(payload),
+      updateNode: (id, update, opts) => handleRef.current?.updateNode(id, update, opts),
+      updateNodeData: (id, update, opts) => handleRef.current?.updateNodeData(id, update, opts),
+      updateEdge: (id, update, opts) => handleRef.current?.updateEdge(id, update, opts),
+      updateEdgeData: (id, update, opts) => handleRef.current?.updateEdgeData(id, update, opts),
+      toObject: () => handleRef.current?.toObject() ?? { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
     };
   }, []);
   useImperativeHandle(ref, () => instance, [instance]);

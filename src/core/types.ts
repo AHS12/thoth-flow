@@ -531,4 +531,28 @@ export interface FlowInstance {
   getStats(): FrameStats;
   /** Which backend is drawing, or null before the canvas has started. */
   getRenderer(): RendererKind | null;
+  /**
+   * Replaces the nodes. Like every data helper below, calls in one task are applied
+   * together on the next microtask and reach `onNodesChange` as `add` / `replace` /
+   * `remove` changes; without a `nodes` prop the flow applies them itself.
+   */
+  setNodes(payload: FlowNode[] | ((nodes: FlowNode[]) => FlowNode[])): void;
+  setEdges(payload: FlowEdge[] | ((edges: FlowEdge[]) => FlowEdge[])): void;
+  addNodes(payload: FlowNode | FlowNode[]): void;
+  addEdges(payload: FlowEdge | FlowEdge[]): void;
+  /** Merges `update` into the node, or replaces it with `{ replace: true }`. */
+  updateNode(id: string, update: Partial<FlowNode> | ((node: FlowNode) => Partial<FlowNode>), options?: { replace?: boolean }): void;
+  /** Merges `update` into the node's `data`, or replaces `data` with `{ replace: true }`. */
+  updateNodeData(id: string, update: Record<string, unknown> | ((node: FlowNode) => Record<string, unknown>), options?: { replace?: boolean }): void;
+  updateEdge(id: string, update: Partial<FlowEdge> | ((edge: FlowEdge) => Partial<FlowEdge>), options?: { replace?: boolean }): void;
+  updateEdgeData(id: string, update: Record<string, unknown> | ((edge: FlowEdge) => Record<string, unknown>), options?: { replace?: boolean }): void;
+  /** Nodes, edges and viewport, for saving. */
+  toObject(): FlowObject;
+}
+
+/** What `toObject()` returns. */
+export interface FlowObject {
+  nodes: FlowNode[];
+  edges: FlowEdge[];
+  viewport: Viewport;
 }

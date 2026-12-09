@@ -60,7 +60,7 @@ const EVENTS = {
   onInteractiveChange: ["interactive-change", ["interactive"]],
 } as const satisfies Record<Exclude<keyof FlowCallbacks, Answering>, readonly [string, readonly string[]]>;
 
-const DATA_KEYS = [...FLOW_OPTION_KEYS, "defaultViewport", "fitView", "renderer", "onBeforeDelete", "isValidConnection"] as const satisfies readonly (keyof DataOptions)[];
+const DATA_KEYS = [...FLOW_OPTION_KEYS, "defaultNodes", "defaultEdges", "defaultViewport", "fitView", "renderer", "onBeforeDelete", "isValidConnection"] as const satisfies readonly (keyof DataOptions)[];
 
 const STYLE = `:host{display:block;position:relative;}.root{position:absolute;inset:0;}`;
 
@@ -68,7 +68,7 @@ const STYLE = `:host{display:block;position:relative;}.root{position:absolute;in
 const Base: typeof HTMLElement = typeof HTMLElement === "undefined" ? (class {} as typeof HTMLElement) : HTMLElement;
 
 export class ThothFlowElement extends Base {
-  private options: DataOptions = { nodes: [], edges: [], nodeTypes: {}, edgeTypes: {} };
+  private options: DataOptions = { nodeTypes: {}, edgeTypes: {} };
   private handle: FlowHandle | null = null;
   private root: HTMLDivElement | null = null;
   private pending = false;

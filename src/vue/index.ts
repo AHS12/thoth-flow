@@ -60,8 +60,11 @@ const flag = { type: Boolean, default: undefined } as const;
 export const ThothFlow = defineComponent({
   name: "ThothFlow",
   props: {
-    nodes: { type: Array as PropType<readonly FlowNode[]>, required: true },
-    edges: { type: Array as PropType<readonly FlowEdge[]>, required: true },
+    /** Controlled nodes; leave out to let the flow keep its own, starting from `defaultNodes`. */
+    nodes: { type: Array as PropType<readonly FlowNode[]>, default: undefined },
+    edges: { type: Array as PropType<readonly FlowEdge[]>, default: undefined },
+    defaultNodes: { type: Array as PropType<readonly FlowNode[]>, default: undefined },
+    defaultEdges: { type: Array as PropType<readonly FlowEdge[]>, default: undefined },
     nodeTypes: { type: Object as PropType<NodeRenderers>, required: true },
     edgeTypes: { type: Object as PropType<EdgeRenderers>, required: true },
     defaultViewport: { type: Object as PropType<Viewport>, default: undefined },
@@ -270,6 +273,15 @@ export const ThothFlow = defineComponent({
       getStats: () =>
         call((x) => x.getStats(), { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: "webgl2" }),
       getRenderer: () => call((x) => x.getRenderer(), null),
+      setNodes: (payload) => call((x) => x.setNodes(payload), undefined),
+      setEdges: (payload) => call((x) => x.setEdges(payload), undefined),
+      addNodes: (payload) => call((x) => x.addNodes(payload), undefined),
+      addEdges: (payload) => call((x) => x.addEdges(payload), undefined),
+      updateNode: (id, update, opts) => call((x) => x.updateNode(id, update, opts), undefined),
+      updateNodeData: (id, update, opts) => call((x) => x.updateNodeData(id, update, opts), undefined),
+      updateEdge: (id, update, opts) => call((x) => x.updateEdge(id, update, opts), undefined),
+      updateEdgeData: (id, update, opts) => call((x) => x.updateEdgeData(id, update, opts), undefined),
+      toObject: () => call((x) => x.toObject(), { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }),
     };
     expose(instance);
 

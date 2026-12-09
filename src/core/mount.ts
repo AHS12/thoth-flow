@@ -8,6 +8,8 @@
 import { Engine, type EngineCallbacks, type KeyCode } from "./engine";
 import { Controls, type ControlsOptions } from "./controls";
 import { MiniMap, type MiniMapOptions } from "./minimap";
+import { applyEdgeChanges, applyNodeChanges } from "./changes";
+import { diffById } from "./diff";
 import type {
   Connection,
   ConnectionLineStyle,
@@ -111,8 +113,17 @@ export interface FlowCallbacks {
 
 /** Everything `mount()` and the framework components accept. */
 export interface FlowOptions extends FlowCallbacks {
-  nodes: readonly FlowNode[];
-  edges: readonly FlowEdge[];
+  /**
+   * The nodes to show (controlled: apply `onNodesChange` and pass the new array back).
+   * Leave it out to let the flow keep its own nodes, starting from `defaultNodes`.
+   */
+  nodes?: readonly FlowNode[] | undefined;
+  /** The edges to show; leave it out to let the flow keep its own, starting from `defaultEdges`. */
+  edges?: readonly FlowEdge[] | undefined;
+  /** Starting nodes when `nodes` is not given: the flow then applies its own changes. Read once. */
+  defaultNodes?: readonly FlowNode[] | undefined;
+  /** Starting edges when `edges` is not given. Read once. */
+  defaultEdges?: readonly FlowEdge[] | undefined;
   nodeTypes: NodeRenderers;
   /** `default` is used for edges without a matching type. */
   edgeTypes: EdgeRenderers;
@@ -420,6 +431,11 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
   container.append(element);
 
   let engine: Engine | null = null;
+  // Uncontrolled: without `nodes` / `edges` the flow keeps the arrays itself and applies its own changes.
+  let ownNodes: readonly FlowNode[] | null = current.nodes === undefined ? (current.defaultNodes ?? []) : null;
+  let ownEdges: readonly FlowEdge[] | null = current.edges === undefined ? (current.defaultEdges ?? []) : null;
+  const nodesNow = (): readonly FlowNode[] => ownNodes ?? current.nodes ?? [];
+  const edgesNow = (): readonly FlowEdge[] => ownEdges ?? current.edges ?? [];
   let lostTimer: ReturnType<typeof setTimeout> | null = null;
   let destroyed = false;
   let minimap: MiniMap | null = null;
@@ -531,8 +547,20 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
   });
 
   const callbacks: EngineCallbacks = {
-    onNodesChange: (changes) => p().onNodesChange?.(changes),
-    onEdgesChange: (changes) => p().onEdgesChange?.(changes),
+    onNodesChange: (changes) => {
+      if (ownNodes) {
+        ownNodes = applyNodeChanges(changes, ownNodes);
+        engine?.setNodes(ownNodes);
+      }
+      p().onNodesChange?.(changes);
+    },
+    onEdgesChange: (changes) => {
+      if (ownEdges) {
+        ownEdges = applyEdgeChanges(changes, ownEdges);
+        engine?.setEdges(ownEdges);
+      }
+      p().onEdgesChange?.(changes);
+    },
     onSelectionChange: (selection) => p().onSelectionChange?.(selection),
     onConnect: (connection) => p().onConnect?.(connection),
     onConnectStart: (event, params) => p().onConnectStart?.(event, params),
@@ -589,6 +617,56 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     },
   };
 
+  type Job<T> = (items: T[]) => T[];
+  let nodeJobs: Job<FlowNode>[] = [];
+  let edgeJobs: Job<FlowEdge>[] = [];
+  let flushQueued = false;
+
+  /**
+   * Runs the data helpers' queued updates. Every call in one task is applied in one go,
+   * so a loop of `updateNode` calls rebuilds the canvas's index once, and the result
+   * reaches the host as `add` / `replace` / `remove` changes like any other edit.
+   */
+  const flushJobs = () => {
+    flushQueued = false;
+    if (destroyed) return;
+    if (nodeJobs.length) {
+      const jobs = nodeJobs;
+      nodeJobs = [];
+      const before = nodesNow();
+      let after = before.slice();
+      for (const job of jobs) after = job(after);
+      const changes = diffById(before, after);
+      if (changes.length) callbacks.onNodesChange?.(changes);
+    }
+    if (edgeJobs.length) {
+      const jobs = edgeJobs;
+      edgeJobs = [];
+      const before = edgesNow();
+      let after = before.slice();
+      for (const job of jobs) after = job(after);
+      const changes = diffById(before, after);
+      if (changes.length) callbacks.onEdgesChange?.(changes);
+    }
+  };
+  const queueNodes = (job: Job<FlowNode>) => {
+    nodeJobs.push(job);
+    if (!flushQueued) {
+      flushQueued = true;
+      queueMicrotask(flushJobs);
+    }
+  };
+  const queueEdges = (job: Job<FlowEdge>) => {
+    edgeJobs.push(job);
+    if (!flushQueued) {
+      flushQueued = true;
+      queueMicrotask(flushJobs);
+    }
+  };
+  /** Applies a partial update (or replacement) to the element with this id. */
+  const patch = <T extends { id: string }>(items: T[], id: string, make: (item: T) => T): T[] =>
+    items.map((item) => (item.id === id ? make(item) : item));
+
   const requireEngine = (): Engine => {
     if (!engine) throw new Error("thoth-flow: the canvas is not running");
     return engine;
@@ -628,6 +706,39 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     setNodePositionOverrides: (positions) => engine?.setNodePositionOverrides(positions),
     toPng: (options) => requireEngine().toPng(options),
     toSvg: (options) => requireEngine().toSvg(options),
+    setNodes: (payload) => queueNodes(typeof payload === "function" ? payload : () => [...payload]),
+    setEdges: (payload) => queueEdges(typeof payload === "function" ? payload : () => [...payload]),
+    addNodes: (payload) => queueNodes((ns) => ns.concat(payload)),
+    addEdges: (payload) => queueEdges((es) => es.concat(payload)),
+    updateNode: (id, update, options) =>
+      queueNodes((ns) =>
+        patch(ns, id, (node) => {
+          const next = typeof update === "function" ? update(node) : update;
+          return options?.replace ? ({ ...next, id } as FlowNode) : { ...node, ...next };
+        }),
+      ),
+    updateNodeData: (id, update, options) =>
+      queueNodes((ns) =>
+        patch(ns, id, (node) => {
+          const next = typeof update === "function" ? update(node) : update;
+          return { ...node, data: options?.replace ? next : { ...node.data, ...next } };
+        }),
+      ),
+    updateEdge: (id, update, options) =>
+      queueEdges((es) =>
+        patch(es, id, (edge) => {
+          const next = typeof update === "function" ? update(edge) : update;
+          return options?.replace ? ({ ...next, id } as FlowEdge) : { ...edge, ...next };
+        }),
+      ),
+    updateEdgeData: (id, update, options) =>
+      queueEdges((es) =>
+        patch(es, id, (edge) => {
+          const next = typeof update === "function" ? update(edge) : update;
+          return { ...edge, data: options?.replace ? next : { ...edge.data, ...next } };
+        }),
+      ),
+    toObject: () => ({ nodes: engine?.getNodes() ?? [...nodesNow()], edges: [...edgesNow()], viewport: engine?.getViewport() ?? ORIGIN }),
     redraw: () => engine?.requestRender(),
     getStats: () => engine?.getStats() ?? NO_STATS,
     getRenderer: () => engine?.renderer ?? null,
@@ -640,8 +751,15 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
       if (current.nodeTypes !== prev.nodeTypes || current.edgeTypes !== prev.edgeTypes) {
         engine.setRenderers(current.nodeTypes, current.edgeTypes);
       }
-      if (current.nodes !== prev.nodes) engine.setNodes(current.nodes);
-      if (current.edges !== prev.edges) engine.setEdges(current.edges);
+      // Passing `nodes` (or `edges`) at any point makes them controlled from then on.
+      if (current.nodes !== prev.nodes && current.nodes !== undefined) {
+        ownNodes = null;
+        engine.setNodes(current.nodes);
+      }
+      if (current.edges !== prev.edges && current.edges !== undefined) {
+        ownEdges = null;
+        engine.setEdges(current.edges);
+      }
       if (ENGINE_OPTION_KEYS.some((key) => current[key] !== prev[key])) {
         engine.setOptions(engineOptions(current));
       }
@@ -676,8 +794,8 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     created.setCallbacks(callbacks);
     created.setOptions(engineOptions(current));
     created.setRenderers(current.nodeTypes, current.edgeTypes);
-    created.setNodes(current.nodes);
-    created.setEdges(current.edges);
+    created.setNodes(nodesNow());
+    created.setEdges(edgesNow());
   };
 
   /**
