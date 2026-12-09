@@ -21,6 +21,7 @@ export function snapRefreshRate(hz: number): number {
  */
 export function refreshRateOf(report: Pick<LabReport, "environment" | "results">): number | null {
   if (report.environment.refreshHz) return report.environment.refreshHz;
+  // The most common gap between frames over the whole run: phases that kept up show the screen's own rate.
   let shortest = Infinity;
   for (const r of report.results) for (const p of Object.values(r.phases)) if (p.frameIntervalMs.p50 > 0) shortest = Math.min(shortest, p.frameIntervalMs.p50);
   return Number.isFinite(shortest) ? snapRefreshRate(1000 / shortest) : null;

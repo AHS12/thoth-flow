@@ -37,8 +37,17 @@ Every built-in edge path XY Flow has: `bezier`, `simplebezier`, `smoothstep`, `s
 
 ## Not there yet
 
-These XY Flow features have no Thoth Flow counterpart yet. For now, build them with overlay children or the instance API:
+Checked against `@xyflow/react` 12 for Thoth Flow 0.4.0. These XY Flow features have no Thoth Flow counterpart yet; for now, build them with overlay children, `onViewportChange` or the instance API:
 
 - Sub-flows and parent/child nodes (`parentId`, `extent: "parent"`, `expandParent`)
-- `<EdgeToolbar>` and HTML edge labels
-- Keyboard navigation and an accessibility tree for nodes
+- Keyboard navigation and an accessibility tree for nodes (`nodesFocusable`, `edgesFocusable`, `ariaLabelConfig`)
+- `<EdgeToolbar>` and HTML edge labels (`EdgeLabelRenderer`)
+- Viewport and selection gesture events: `onMoveStart` / `onMove` / `onMoveEnd`, `onSelectionStart` / `onSelectionEnd`, `onSelectionDragStart` / `onSelectionDrag` / `onSelectionDragStop`
+- `defaultEdgeOptions`, `nodeOrigin`, `selectNodesOnDrag` and a `fitViewOptions` prop
+- React state hooks: `useNodesState`, `useEdgesState`, `useNodes`, `useEdges`, `useOnSelectionChange` (`useThothFlow()` gives the instance)
+- A custom connection line component (`connectionLineComponent`); `connectionLineType` and `connectionLineStyle` cover the built-in look
+
+## Not needed on a canvas
+
+- `onlyRenderVisibleElements`: Thoth Flow always draws only what is on screen.
+- `noDragClassName`, `noPanClassName`, `noWheelClassName`: nodes are not DOM; use `dragHandle` and a renderer's `hitRegion`.

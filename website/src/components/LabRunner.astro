@@ -20,7 +20,7 @@
 
 <script>
   import pkg from 'thoth-flow/package.json'
-  import { describeEnvironment, QUICK, runScenarios, SCENARIOS, summarize, toMarkdown, type LabReport, type ScenarioResult } from '@examples/shared/lab'
+  import { describeEnvironment, QUICK, refreshRateOf, runScenarios, SCENARIOS, summarize, toMarkdown, type LabReport, type ScenarioResult } from '@examples/shared/lab'
 
   for (const root of document.querySelectorAll<HTMLElement>('.lab-run')) {
     const stage = root.querySelector<HTMLElement>('.lab-run__stage')!
@@ -68,6 +68,7 @@
             status.textContent = `${n} / ${total} · ${current.label} (${current.renderer === 'webgl2' ? 'WebGL2' : 'Canvas 2D'})`
           },
         })
+        environment.refreshHz = refreshRateOf({ environment: { ...environment, refreshHz: undefined }, results }) ?? environment.refreshHz
         report = { environment, frames: 40, results }
         status.textContent = `Done: ${results.length} scenarios on ${environment.gpu ?? 'this device'}.${environment.refreshHz ? ` Your screen refreshes at ${environment.refreshHz} Hz, so FPS stops there; "max" marks runs that kept up with every frame.` : ''}`
         starts.forEach((b) => (b.disabled = false))

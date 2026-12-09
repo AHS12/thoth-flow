@@ -4,6 +4,7 @@ import {
   describeEnvironment,
   GROUPS,
   QUICK,
+  refreshRateOf,
   runScenarios,
   SCENARIOS,
   summarize,
@@ -88,6 +89,8 @@ async function run(ids: readonly string[], options: RunOptions = {}): Promise<La
       options.onProgress?.(done, total, current);
     },
   });
+  // The frame timing of the whole run is a steadier refresh-rate reading than the second before it.
+  environment.refreshHz = refreshRateOf({ environment: { ...environment, refreshHz: undefined }, results }) ?? environment.refreshHz;
   report = { environment, frames, results };
   render(results, environment.refreshHz ?? null);
   $<HTMLButtonElement>("json").disabled = false;
