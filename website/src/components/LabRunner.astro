@@ -1,0 +1,150 @@
+---
+/**
+ * Runs the performance lab in the visitor's own browser: the same scenarios and
+ * runner as `pnpm bench`, on a canvas as wide as the page.
+ */
+---
+
+<div class="lab-run not-content">
+  <div class="lab-run__bar">
+    <button type="button" data-set="quick">Run the quick set</button>
+    <button type="button" data-set="all">Run everything</button>
+    <button type="button" data-stop disabled>Stop</button>
+    <button type="button" data-copy disabled>Copy Markdown</button>
+    <button type="button" data-json disabled>Download JSON</button>
+  </div>
+  <p class="lab-run__status" role="status">Keep this tab in front while it runs: browsers slow down animation in background tabs.</p>
+  <div class="lab-run__stage" aria-label="Benchmark canvas"></div>
+  <div class="lab-run__scroll"><table class="lab-run__table"></table></div>
+</div>
+
+<script>
+  import pkg from 'thoth-flow/package.json'
+  import { describeEnvironment, QUICK, runScenarios, SCENARIOS, summarize, toMarkdown, type LabReport, type ScenarioResult } from '@examples/shared/lab'
+
+  for (const root of document.querySelectorAll<HTMLElement>('.lab-run')) {
+    const stage = root.querySelector<HTMLElement>('.lab-run__stage')!
+    const status = root.querySelector<HTMLElement>('.lab-run__status')!
+    const table = root.querySelector<HTMLTableElement>('.lab-run__table')!
+    const stop = root.querySelector<HTMLButtonElement>('[data-stop]')!
+    const copy = root.querySelector<HTMLButtonElement>('[data-copy]')!
+    const json = root.querySelector<HTMLButtonElement>('[data-json]')!
+    const starts = [...root.querySelectorAll<HTMLButtonElement>('[data-set]')]
+    let report: LabReport | null = null
+    let stopping = false
+
+    const render = (results: readonly ScenarioResult[], hz: number | null) => {
+      table.innerHTML =
+        '<thead><tr><th>Scenario</th><th>Renderer</th><th>Phase</th><th>FPS</th><th>Engine ms p50 / p95 / p99</th><th>Draw calls</th><th>First frame</th><th>Update</th><th>Heap</th><th></th></tr></thead><tbody>' +
+        summarize(results, hz)
+          .map(
+            (r) =>
+              `<tr><td>${r.label}</td><td>${r.renderer}</td><td>${r.phase}</td><td>${r.fps}${r.fpsCapped ? ' (max)' : ''}</td><td>${r.p50} / ${r.p95} / ${r.p99}</td><td>${r.drawCalls.toLocaleString('en-US')}</td><td>${r.initialRenderMs} ms</td><td>${r.updateMs} ms</td><td>${r.memoryMB}</td><td>${r.note}</td></tr>`,
+          )
+          .join('') +
+        '</tbody>'
+    }
+
+    for (const button of starts) {
+      button.onclick = async () => {
+        const ids = button.dataset.set === 'all' ? SCENARIOS.map((s) => s.id) : QUICK
+        const scenarios = SCENARIOS.filter((s) => ids.includes(s.id))
+        const width = Math.max(320, Math.floor(stage.clientWidth))
+        const height = 420
+        starts.forEach((b) => (b.disabled = true))
+        stop.disabled = false
+        stopping = false
+        const environment = await describeEnvironment(width, height, pkg.version)
+        const done: ScenarioResult[] = []
+        status.textContent = environment.throttled ? 'Animation frames are throttled right now; keep this tab and window in front.' : `Running ${scenarios.length} scenarios…`
+        const results = await runScenarios(stage, scenarios, {
+          frames: 40,
+          width,
+          height,
+          cancelled: () => stopping,
+          onProgress: (n, total, current) => {
+            done.push(current)
+            render(done, environment.refreshHz ?? null)
+            status.textContent = `${n} / ${total} · ${current.label} (${current.renderer === 'webgl2' ? 'WebGL2' : 'Canvas 2D'})`
+          },
+        })
+        report = { environment, frames: 40, results }
+        status.textContent = `Done: ${results.length} scenarios on ${environment.gpu ?? 'this device'}.${environment.refreshHz ? ` Your screen refreshes at ${environment.refreshHz} Hz, so FPS stops there; "max" marks runs that kept up with every frame.` : ''}`
+        starts.forEach((b) => (b.disabled = false))
+        stop.disabled = true
+        copy.disabled = false
+        json.disabled = false
+      }
+    }
+    stop.onclick = () => {
+      stopping = true
+      status.textContent = 'Stopping after the current scenario…'
+    }
+    copy.onclick = async () => {
+      if (!report) return
+      await navigator.clipboard.writeText(toMarkdown(report))
+      status.textContent = 'Markdown copied.'
+    }
+    json.onclick = () => {
+      if (!report) return
+      const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))
+      Object.assign(document.createElement('a'), { href: url, download: `thoth-flow-${pkg.version}-lab.json` }).click()
+      URL.revokeObjectURL(url)
+    }
+  }
+</script>
+
+<style>
+  .lab-run__bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .lab-run__bar button {
+    padding: 0.35rem 0.8rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.375rem;
+    background: var(--sl-color-black);
+    color: var(--sl-color-white);
+    font: inherit;
+    font-size: var(--sl-text-sm);
+    cursor: pointer;
+  }
+  .lab-run__bar button[data-set='quick'] {
+    border-color: var(--sl-color-accent);
+    background: var(--sl-color-accent);
+    color: var(--sl-color-black);
+  }
+  .lab-run__bar button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .lab-run__status {
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-sm);
+  }
+  .lab-run__stage {
+    width: 100%;
+    height: 420px;
+    overflow: hidden;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.5rem;
+    background: #fff;
+  }
+  .lab-run__scroll {
+    overflow-x: auto;
+    margin-top: 1rem;
+  }
+  .lab-run__table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--sl-text-xs);
+    white-space: nowrap;
+  }
+  .lab-run__table :global(th),
+  .lab-run__table :global(td) {
+    padding: 0.3rem 0.5rem;
+    border-bottom: 1px solid var(--sl-color-gray-5);
+    text-align: left;
+  }
+</style>

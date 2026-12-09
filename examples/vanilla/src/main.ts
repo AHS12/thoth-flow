@@ -1,5 +1,5 @@
 import "@examples/shared/demo.css";
-import { addEdge, applyEdgeChanges, applyNodeChanges } from "thoth-flow";
+import { addEdge, applyEdgeChanges, applyNodeChanges, reconnectEdge, type FlowInstance } from "thoth-flow";
 import "thoth-flow/element";
 import { createGraph, edgeTypes, nodeTypes, SIZES } from "@examples/shared";
 
@@ -30,7 +30,41 @@ for (const n of SIZES) {
 }
 document.getElementById("fit")!.onclick = () => flow.instance?.fitView({ duration: 300 });
 
-flow.setOptions({ nodeTypes, edgeTypes, background: { gap: 20, size: 1.5, color: "#cbd5e1" }, minimap: true });
+flow.setOptions({
+  nodeTypes,
+  edgeTypes,
+  background: [
+    { variant: "lines", gap: 20, color: "#eef2f7" },
+    { variant: "lines", gap: 100, color: "#dbe3ee" },
+  ],
+  minimap: true,
+  // 0.4.0 features.
+  history: true,
+  edgesReconnectable: true,
+  isValidConnection: (c) => c.source !== c.target,
+  connectionLineStyle: { stroke: "#6366f1", strokeWidth: 1.5, strokeDasharray: [4, 3] },
+});
+
+const keep = document.getElementById("keep")!;
+keep.onclick = () => {
+  const on = keep.getAttribute("aria-pressed") !== "true";
+  keep.setAttribute("aria-pressed", String(on));
+  flow.nodeExtent = on ? "viewport" : undefined;
+};
+const undo = document.getElementById("undo") as HTMLButtonElement;
+const redo = document.getElementById("redo") as HTMLButtonElement;
+undo.onclick = () => flow.instance?.undo();
+redo.onclick = () => flow.instance?.redo();
+flow.addEventListener("history-change", (e) => {
+  undo.disabled = !e.detail.state.canUndo;
+  redo.disabled = !e.detail.state.canRedo;
+});
+const zoom = document.getElementById("zoom")!;
+flow.addEventListener("viewport-change", (e) => (zoom.textContent = `${Math.round(e.detail.viewport.zoom * 100)}%`));
+flow.addEventListener("reconnect", (e) => {
+  flow.edges = reconnectEdge(e.detail.oldEdge, e.detail.newConnection, flow.edges);
+});
+flow.addEventListener("init", (e) => ((window as unknown as { thothFlow: FlowInstance }).thothFlow = e.detail.instance));
 load(SIZES[0]);
 
 flow.addEventListener("nodes-change", (e) => {

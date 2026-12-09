@@ -8,8 +8,18 @@
 import { Engine, type EngineCallbacks, type KeyCode } from "./engine";
 import { Controls, type ControlsOptions } from "./controls";
 import { MiniMap, type MiniMapOptions } from "./minimap";
+import { applyEdgeChanges, applyNodeChanges } from "./changes";
+import { diffById } from "./diff";
+import { History, type HistoryOptions, type HistoryState } from "./history";
+import { BackgroundPainter, type BackgroundOptions } from "./background";
+import { NodeToolbars, panelStyle, type NodeToolbarHandle, type NodeToolbarOptions, type PanelPosition } from "./overlays";
 import type {
   Connection,
+  ConnectionLineStyle,
+  CoordinateExtent,
+  EdgePathType,
+  FinalConnectionState,
+  OnConnectStartParams,
   DeleteElements,
   EdgeChange,
   EdgeControlDrag,
@@ -27,14 +37,7 @@ import type {
   Viewport,
 } from "./types";
 
-export interface BackgroundOptions {
-  /** Distance between dots in flow units. Default 20. */
-  gap?: number;
-  /** Dot diameter in flow units. Default 1. */
-  size?: number;
-  /** Any CSS colour. */
-  color: string;
-}
+export type { BackgroundOptions } from "./background";
 
 /** Event callbacks. Names and arguments follow `<ReactFlow>`. */
 export interface FlowCallbacks {
@@ -42,6 +45,21 @@ export interface FlowCallbacks {
   onEdgesChange?: ((changes: EdgeChange[]) => void) | undefined;
   onSelectionChange?: ((selection: SelectionParams) => void) | undefined;
   onConnect?: ((connection: Connection) => void) | undefined;
+  /** A connection is being started from a handle, by dragging or by clicking it. */
+  onConnectStart?: ((event: MouseEvent, params: OnConnectStartParams) => void) | undefined;
+  /** A connection attempt ended: connected, dropped on empty canvas, or cancelled. */
+  onConnectEnd?: ((event: MouseEvent | KeyboardEvent, state: FinalConnectionState) => void) | undefined;
+  /**
+   * Whether two handles may be connected. Asked when the pointer reaches a new handle,
+   * not on every move. Rejected handles do not snap and do not call `onConnect`.
+   */
+  isValidConnection?: ((connection: Connection) => boolean) | undefined;
+  /** The end of an edge was picked up to be moved to another handle. */
+  onReconnectStart?: ((event: MouseEvent, edge: FlowEdge, handleType: "source" | "target") => void) | undefined;
+  /** An edge end was dropped on a handle: update the edge (`reconnectEdge` does it). */
+  onReconnect?: ((oldEdge: FlowEdge, newConnection: Connection) => void) | undefined;
+  /** A reconnection ended, on a handle or not; `state.isValid` says whether `onReconnect` ran. */
+  onReconnectEnd?: ((event: MouseEvent, edge: FlowEdge, handleType: "source" | "target", state: FinalConnectionState) => void) | undefined;
   /** `info` names the part of the node that was clicked (see `NodeRenderer.hitRegion`). */
   onNodeClick?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
   onNodeDoubleClick?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
@@ -74,6 +92,8 @@ export interface FlowCallbacks {
   onNodesDelete?: ((nodes: FlowNode[]) => void) | undefined;
   onEdgesDelete?: ((edges: FlowEdge[]) => void) | undefined;
   onDelete?: ((elements: DeleteElements) => void) | undefined;
+  /** Whether undo and redo have anything to do changed; for toolbar buttons. */
+  onHistoryChange?: ((state: HistoryState) => void) | undefined;
   /** The controls panel's lock button was pressed; `interactive` is the new state. */
   onInteractiveChange?: ((interactive: boolean) => void) | undefined;
   /**
@@ -91,13 +111,35 @@ export interface FlowCallbacks {
 
 /** Everything `mount()` and the framework components accept. */
 export interface FlowOptions extends FlowCallbacks {
-  nodes: readonly FlowNode[];
-  edges: readonly FlowEdge[];
+  /**
+   * The nodes to show (controlled: apply `onNodesChange` and pass the new array back).
+   * Leave it out to let the flow keep its own nodes, starting from `defaultNodes`.
+   */
+  nodes?: readonly FlowNode[] | undefined;
+  /** The edges to show; leave it out to let the flow keep its own, starting from `defaultEdges`. */
+  edges?: readonly FlowEdge[] | undefined;
+  /** Starting nodes when `nodes` is not given: the flow then applies its own changes. Read once. */
+  defaultNodes?: readonly FlowNode[] | undefined;
+  /** Starting edges when `edges` is not given. Read once. */
+  defaultEdges?: readonly FlowEdge[] | undefined;
   nodeTypes: NodeRenderers;
   /** `default` is used for edges without a matching type. */
   edgeTypes: EdgeRenderers;
   /** Read once, at mount. */
   defaultViewport?: Viewport | undefined;
+  /**
+   * Controlled viewport. Whenever this value changes, the canvas moves there. In between,
+   * the user can still pan and zoom and `onViewportChange` reports it, so the view never
+   * lags behind the pointer waiting for the host. Also used as the starting viewport.
+   */
+  viewport?: Viewport | undefined;
+  /**
+   * Where nodes may be dragged or resized to, as `[[left, top], [right, bottom]]` in flow
+   * units, or "viewport" to keep them inside the visible part of the canvas.
+   */
+  nodeExtent?: CoordinateExtent | "viewport" | undefined;
+  /** Where the view may pan to, as `[[left, top], [right, bottom]]` in flow units. */
+  translateExtent?: CoordinateExtent | undefined;
   /** Fit all nodes at mount when no `defaultViewport` is given. Default true. Read once. */
   fitView?: boolean | undefined;
   minZoom?: number | undefined;
@@ -113,6 +155,34 @@ export interface FlowOptions extends FlowCallbacks {
   snapToGrid?: boolean | undefined;
   snapGrid?: readonly [number, number] | undefined;
   connectionRadius?: number | undefined;
+  /** "strict" (default): sources connect to targets. "loose": any handle to any other handle. */
+  connectionMode?: "strict" | "loose" | undefined;
+  /** Click a handle, then another, to connect them. Default true. Escape cancels. */
+  connectOnClick?: boolean | undefined;
+  /** Path of the line drawn while connecting. Default "smoothstep". */
+  connectionLineType?: EdgePathType | undefined;
+  connectionLineStyle?: ConnectionLineStyle | undefined;
+  /**
+   * Edge ends can be dragged to other handles. Default false, so existing apps see no
+   * change; each edge's `reconnectable` overrides it.
+   */
+  edgesReconnectable?: boolean | undefined;
+  /** How close (px) a press must be to an edge end to pick it up. Default 10. */
+  reconnectRadius?: number | undefined;
+  /**
+   * Undo and redo, off by default: `true` or `{ limit, mergeMs }`. Records content changes
+   * from any source (selection and viewport are never steps) and adds the undo / redo keys
+   * and the instance's `undo()`, `redo()`, `batch()`. A Thoth Flow extension.
+   */
+  history?: boolean | HistoryOptions | undefined;
+  /** Default "Mod+z" while `history` is on ("Mod" is Ctrl, or Cmd on a Mac); null turns it off. */
+  undoKeyCode?: KeyCode | null | undefined;
+  /** Default ["Mod+Shift+z", "Mod+y"] while `history` is on; null turns it off. */
+  redoKeyCode?: KeyCode | null | undefined;
+  /** Draw selected edges above the nodes. Default false. */
+  elevateEdgesOnSelect?: boolean | undefined;
+  /** Draw selected and dragged nodes above the other nodes. Default true. */
+  elevateNodesOnSelect?: boolean | undefined;
   /**
    * "props" (default) mirrors XY Flow: `node.selected` is the source of truth
    * and `select` changes are emitted. "internal" keeps the selection inside
@@ -155,8 +225,11 @@ export interface FlowOptions extends FlowCallbacks {
   deleteKeyCode?: KeyCode | null | undefined;
   /** Edge labels and renderer decorations are skipped below this zoom. Default 0.3. */
   edgeLabelMinZoom?: number | undefined;
-  /** Dot grid drawn behind the canvas; `null` or omitted draws none. */
-  background?: BackgroundOptions | null | undefined;
+  /**
+   * Pattern behind the canvas: dots (default), lines or crosses; pass an array to stack
+   * several (for example a fine and a coarse grid). `null` or omitted draws none.
+   */
+  background?: BackgroundOptions | readonly BackgroundOptions[] | null | undefined;
   /**
    * "webgl2" (default) draws on the GPU and falls back to Canvas 2D by itself
    * when WebGL2 is unavailable. "canvas2d" forces the CPU fallback, for
@@ -186,6 +259,11 @@ export interface FlowHandle extends FlowInstance {
   readonly ready: boolean;
   /** "webgl2", "canvas2d" after a fallback, or null when nothing could start. */
   readonly renderer: RendererKind | null;
+  /**
+   * Keeps `element` (already in the overlay or anywhere inside the flow) next to a node,
+   * as XY Flow's `<NodeToolbar>` does. Framework wrappers use it for their `NodeToolbar`.
+   */
+  attachNodeToolbar(element: HTMLElement, options: NodeToolbarOptions): NodeToolbarHandle;
   /** Merges new options in. Pass only what changed. */
   update(options: Partial<FlowOptions>): void;
   /** Stops drawing, frees GPU memory and removes the created elements. */
@@ -198,6 +276,9 @@ export interface FlowHandle extends FlowInstance {
  */
 export const FLOW_OPTION_KEYS = [
   "nodes",
+  "viewport",
+  "nodeExtent",
+  "translateExtent",
   "edges",
   "nodeTypes",
   "edgeTypes",
@@ -213,6 +294,17 @@ export const FLOW_OPTION_KEYS = [
   "snapToGrid",
   "snapGrid",
   "connectionRadius",
+  "connectionLineStyle",
+  "connectionLineType",
+  "connectOnClick",
+  "connectionMode",
+  "history",
+  "undoKeyCode",
+  "redoKeyCode",
+  "elevateEdgesOnSelect",
+  "elevateNodesOnSelect",
+  "edgesReconnectable",
+  "reconnectRadius",
   "selectionMode",
   "boxSelectionMode",
   "nodeDragThreshold",
@@ -241,6 +333,12 @@ export const FLOW_CALLBACK_KEYS = [
   "onEdgesChange",
   "onSelectionChange",
   "onConnect",
+  "onConnectStart",
+  "onConnectEnd",
+  "isValidConnection",
+  "onReconnectStart",
+  "onReconnect",
+  "onReconnectEnd",
   "onNodeClick",
   "onNodeDoubleClick",
   "onNodeDragStart",
@@ -268,13 +366,16 @@ export const FLOW_CALLBACK_KEYS = [
   "onEdgesDelete",
   "onDelete",
   "onInteractiveChange",
+  "onHistoryChange",
 ] as const satisfies readonly (keyof FlowCallbacks)[];
 
 const CONTEXT_RESTORE_GRACE_MS = 4000;
-const NO_STATS: FrameStats = { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: "webgl2" };
+const NO_STATS: FrameStats = { frameMs: 0, instances: 0, drawCalls: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: "webgl2" };
 const ORIGIN: Viewport = { x: 0, y: 0, zoom: 1 };
 
 const ENGINE_OPTION_KEYS = [
+  "nodeExtent",
+  "translateExtent",
   "minZoom",
   "maxZoom",
   "panOnDrag",
@@ -287,6 +388,17 @@ const ENGINE_OPTION_KEYS = [
   "snapToGrid",
   "snapGrid",
   "connectionRadius",
+  "connectionLineStyle",
+  "connectionLineType",
+  "connectOnClick",
+  "connectionMode",
+  "history",
+  "undoKeyCode",
+  "redoKeyCode",
+  "elevateEdgesOnSelect",
+  "elevateNodesOnSelect",
+  "edgesReconnectable",
+  "reconnectRadius",
   "selectionMode",
   "boxSelectionMode",
   "nodeDragThreshold",
@@ -342,6 +454,11 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
   container.append(element);
 
   let engine: Engine | null = null;
+  // Uncontrolled: without `nodes` / `edges` the flow keeps the arrays itself and applies its own changes.
+  let ownNodes: readonly FlowNode[] | null = current.nodes === undefined ? (current.defaultNodes ?? []) : null;
+  let ownEdges: readonly FlowEdge[] | null = current.edges === undefined ? (current.defaultEdges ?? []) : null;
+  const nodesNow = (): readonly FlowNode[] => ownNodes ?? current.nodes ?? [];
+  const edgesNow = (): readonly FlowEdge[] => ownEdges ?? current.edges ?? [];
   let lostTimer: ReturnType<typeof setTimeout> | null = null;
   let destroyed = false;
   let minimap: MiniMap | null = null;
@@ -392,23 +509,9 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     );
   };
 
-  const paintBackground = (viewport: Viewport) => {
-    const bg = p().background;
-    if (!bg) {
-      element.style.backgroundImage = "none";
-      return;
-    }
-    // XY Flow's dot background, done with one CSS gradient instead of DOM or GPU work.
-    const gap = (bg.gap ?? 20) * viewport.zoom;
-    if (gap < 6) {
-      element.style.backgroundImage = "none";
-      return;
-    }
-    const radius = Math.max(0.4, ((bg.size ?? 1) * viewport.zoom) / 2);
-    element.style.backgroundImage = `radial-gradient(circle, ${bg.color} ${radius - 0.25}px, transparent ${radius + 0.25}px)`;
-    element.style.backgroundSize = `${gap}px ${gap}px`;
-    element.style.backgroundPosition = `${viewport.x - gap / 2}px ${viewport.y - gap / 2}px`;
-  };
+  const background = new BackgroundPainter(element);
+  const toolbars = new NodeToolbars(() => engine);
+  const paintBackground = (viewport: Viewport) => background.paint(p().background, viewport);
 
   const engineOptions = (o: FlowOptions) => ({
     minZoom: o.minZoom ?? 0.01,
@@ -440,13 +543,47 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     zoomActivationKeyCode: o.zoomActivationKeyCode === undefined ? ["Meta", "Control"] : o.zoomActivationKeyCode,
     deleteKeyCode: o.deleteKeyCode === undefined ? ["Backspace", "Delete"] : o.deleteKeyCode,
     edgeLabelMinZoom: o.edgeLabelMinZoom ?? 0.3,
+    connectionMode: o.connectionMode ?? "strict",
+    connectOnClick: o.connectOnClick ?? true,
+    connectionLineType: o.connectionLineType ?? "smoothstep",
+    connectionLineStyle: o.connectionLineStyle ?? null,
+    edgesReconnectable: o.edgesReconnectable ?? false,
+    reconnectRadius: o.reconnectRadius ?? 10,
+    elevateEdgesOnSelect: o.elevateEdgesOnSelect ?? false,
+    elevateNodesOnSelect: o.elevateNodesOnSelect ?? true,
+    // The keys only exist while history is on.
+    undoKeyCode: !o.history ? null : o.undoKeyCode === undefined ? "Mod+z" : o.undoKeyCode,
+    redoKeyCode: !o.history ? null : o.redoKeyCode === undefined ? ["Mod+Shift+z", "Mod+y"] : o.redoKeyCode,
+    nodeExtent: o.nodeExtent ?? null,
+    translateExtent: o.translateExtent ?? null,
   });
 
   const callbacks: EngineCallbacks = {
-    onNodesChange: (changes) => p().onNodesChange?.(changes),
-    onEdgesChange: (changes) => p().onEdgesChange?.(changes),
+    onNodesChange: (changes) => {
+      if (ownNodes) {
+        ownNodes = applyNodeChanges(changes, ownNodes);
+        history?.observeNodes(ownNodes);
+        engine?.setNodes(ownNodes);
+      }
+      p().onNodesChange?.(changes);
+    },
+    onEdgesChange: (changes) => {
+      if (ownEdges) {
+        ownEdges = applyEdgeChanges(changes, ownEdges);
+        history?.observeEdges(ownEdges);
+        engine?.setEdges(ownEdges);
+      }
+      p().onEdgesChange?.(changes);
+    },
     onSelectionChange: (selection) => p().onSelectionChange?.(selection),
     onConnect: (connection) => p().onConnect?.(connection),
+    onConnectStart: (event, params) => p().onConnectStart?.(event, params),
+    onConnectEnd: (event, state) => p().onConnectEnd?.(event, state),
+    // Wrappers forward every callback, so "no answer" must mean "allowed".
+    isValidConnection: (connection) => p().isValidConnection?.(connection) ?? true,
+    onReconnectStart: (event, edge, handleType) => p().onReconnectStart?.(event, edge, handleType),
+    onReconnect: (oldEdge, connection) => p().onReconnect?.(oldEdge, connection),
+    onReconnectEnd: (event, edge, handleType, state) => p().onReconnectEnd?.(event, edge, handleType, state),
     onNodeClick: (event, node, info) => p().onNodeClick?.(event, node, info),
     onNodeDoubleClick: (event, node, info) => p().onNodeDoubleClick?.(event, node, info),
     onNodeDragStart: (event, node, all) => p().onNodeDragStart?.(event, node, all),
@@ -472,6 +609,13 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     onNodesDelete: (nodes) => p().onNodesDelete?.(nodes),
     onEdgesDelete: (edges) => p().onEdgesDelete?.(edges),
     onDelete: (elements) => p().onDelete?.(elements),
+    // Keyboard undo follows the lock: a locked canvas does not change its data from the keyboard.
+    onUndo: () => {
+      if (!locked) history?.undo();
+    },
+    onRedo: () => {
+      if (!locked) history?.redo();
+    },
     // A lost context normally returns within moments; if it does not, carry on with Canvas 2D.
     onContextLost: () => {
       if (lostTimer) clearTimeout(lostTimer);
@@ -490,8 +634,88 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
       const dpr = window.devicePixelRatio || 1;
       viewportLayer.style.transform = `translate(${Math.round(viewport.x * dpr) / dpr}px, ${Math.round(viewport.y * dpr) / dpr}px) scale(${viewport.zoom})`;
       minimap?.draw();
+      if (toolbars.size) toolbars.draw();
       p().onFrame?.(stats);
     },
+  };
+
+  type Job<T> = (items: T[]) => T[];
+  let nodeJobs: Job<FlowNode>[] = [];
+  let edgeJobs: Job<FlowEdge>[] = [];
+  let flushQueued = false;
+
+  /**
+   * Runs the data helpers' queued updates. Every call in one task is applied in one go,
+   * so a loop of `updateNode` calls rebuilds the canvas's index once, and the result
+   * reaches the host as `add` / `replace` / `remove` changes like any other edit.
+   */
+  const flushJobs = () => {
+    flushQueued = false;
+    if (destroyed) return;
+    if (nodeJobs.length) {
+      const jobs = nodeJobs;
+      nodeJobs = [];
+      const before = nodesNow();
+      let after = before.slice();
+      for (const job of jobs) after = job(after);
+      const changes = diffById(before, after);
+      if (changes.length) callbacks.onNodesChange?.(changes);
+    }
+    if (edgeJobs.length) {
+      const jobs = edgeJobs;
+      edgeJobs = [];
+      const before = edgesNow();
+      let after = before.slice();
+      for (const job of jobs) after = job(after);
+      const changes = diffById(before, after);
+      if (changes.length) callbacks.onEdgesChange?.(changes);
+    }
+  };
+  const queueNodes = (job: Job<FlowNode>) => {
+    nodeJobs.push(job);
+    if (!flushQueued) {
+      flushQueued = true;
+      queueMicrotask(flushJobs);
+    }
+  };
+  const queueEdges = (job: Job<FlowEdge>) => {
+    edgeJobs.push(job);
+    if (!flushQueued) {
+      flushQueued = true;
+      queueMicrotask(flushJobs);
+    }
+  };
+  /** Applies a partial update (or replacement) to the element with this id. */
+  const patch = <T extends { id: string }>(items: T[], id: string, make: (item: T) => T): T[] =>
+    items.map((item) => (item.id === id ? make(item) : item));
+
+  let history: History | null = null;
+  /** Starts, retunes or stops undo / redo to match the `history` option. */
+  const syncHistory = () => {
+    const option = current.history;
+    if (!option) {
+      if (history) {
+        history.destroy();
+        history = null;
+        p().onHistoryChange?.({ canUndo: false, canRedo: false });
+      }
+      return;
+    }
+    const settings: HistoryOptions = option === true ? {} : option;
+    if (history) {
+      history.setOptions(settings);
+      return;
+    }
+    history = new History(
+      nodesNow(),
+      edgesNow(),
+      settings,
+      (nodeChanges, edgeChanges) => {
+        if (nodeChanges.length) callbacks.onNodesChange?.(nodeChanges);
+        if (edgeChanges.length) callbacks.onEdgesChange?.(edgeChanges);
+      },
+      (state) => p().onHistoryChange?.(state),
+    );
   };
 
   const requireEngine = (): Engine => {
@@ -533,6 +757,52 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     setNodePositionOverrides: (positions) => engine?.setNodePositionOverrides(positions),
     toPng: (options) => requireEngine().toPng(options),
     toSvg: (options) => requireEngine().toSvg(options),
+    setNodes: (payload) => queueNodes(typeof payload === "function" ? payload : () => [...payload]),
+    setEdges: (payload) => queueEdges(typeof payload === "function" ? payload : () => [...payload]),
+    addNodes: (payload) => queueNodes((ns) => ns.concat(payload)),
+    addEdges: (payload) => queueEdges((es) => es.concat(payload)),
+    updateNode: (id, update, options) =>
+      queueNodes((ns) =>
+        patch(ns, id, (node) => {
+          const next = typeof update === "function" ? update(node) : update;
+          return options?.replace ? ({ ...next, id } as FlowNode) : { ...node, ...next };
+        }),
+      ),
+    updateNodeData: (id, update, options) =>
+      queueNodes((ns) =>
+        patch(ns, id, (node) => {
+          const next = typeof update === "function" ? update(node) : update;
+          return { ...node, data: options?.replace ? next : { ...node.data, ...next } };
+        }),
+      ),
+    updateEdge: (id, update, options) =>
+      queueEdges((es) =>
+        patch(es, id, (edge) => {
+          const next = typeof update === "function" ? update(edge) : update;
+          return options?.replace ? ({ ...next, id } as FlowEdge) : { ...edge, ...next };
+        }),
+      ),
+    updateEdgeData: (id, update, options) =>
+      queueEdges((es) =>
+        patch(es, id, (edge) => {
+          const next = typeof update === "function" ? update(edge) : update;
+          return { ...edge, data: options?.replace ? next : { ...edge.data, ...next } };
+        }),
+      ),
+    attachNodeToolbar: (el, options) => toolbars.attach(el, options),
+    undo: () => history?.undo() ?? false,
+    redo: () => history?.redo() ?? false,
+    canUndo: () => history?.canUndo() ?? false,
+    canRedo: () => history?.canRedo() ?? false,
+    clearHistory: () => history?.clear(),
+    batch: (fn) => {
+      if (history) history.batch(fn, flushJobs);
+      else {
+        fn();
+        flushJobs();
+      }
+    },
+    toObject: () => ({ nodes: engine?.getNodes() ?? [...nodesNow()], edges: [...edgesNow()], viewport: engine?.getViewport() ?? ORIGIN }),
     redraw: () => engine?.requestRender(),
     getStats: () => engine?.getStats() ?? NO_STATS,
     getRenderer: () => engine?.renderer ?? null,
@@ -545,10 +815,26 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
       if (current.nodeTypes !== prev.nodeTypes || current.edgeTypes !== prev.edgeTypes) {
         engine.setRenderers(current.nodeTypes, current.edgeTypes);
       }
-      if (current.nodes !== prev.nodes) engine.setNodes(current.nodes);
-      if (current.edges !== prev.edges) engine.setEdges(current.edges);
+      // Passing `nodes` (or `edges`) at any point makes them controlled from then on.
+      if (current.history !== prev.history) syncHistory();
+      if (current.nodes !== prev.nodes && current.nodes !== undefined) {
+        ownNodes = null;
+        history?.observeNodes(current.nodes);
+        engine.setNodes(current.nodes);
+      }
+      if (current.edges !== prev.edges && current.edges !== undefined) {
+        ownEdges = null;
+        history?.observeEdges(current.edges);
+        engine.setEdges(current.edges);
+      }
       if (ENGINE_OPTION_KEYS.some((key) => current[key] !== prev[key])) {
         engine.setOptions(engineOptions(current));
+      }
+      // A controlled viewport is applied when it changes; the host echoing back what the canvas reported is a no-op.
+      const view = current.viewport;
+      if (view && (!prev.viewport || view.x !== prev.viewport.x || view.y !== prev.viewport.y || view.zoom !== prev.viewport.zoom)) {
+        const shown = engine.getViewport();
+        if (view.x !== shown.x || view.y !== shown.y || view.zoom !== shown.zoom) engine.setViewport(view);
       }
       if (current.background !== prev.background) engine.requestRender();
       if (current.minimap !== prev.minimap) syncMiniMap();
@@ -559,6 +845,8 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
       if (destroyed) return;
       destroyed = true;
       if (lostTimer) clearTimeout(lostTimer);
+      history?.destroy();
+      history = null;
       // mount() created this canvas and it is about to be removed, so give the GPU context back now.
       engine?.destroy({ releaseContext: true });
       engine = null;
@@ -575,8 +863,8 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     created.setCallbacks(callbacks);
     created.setOptions(engineOptions(current));
     created.setRenderers(current.nodeTypes, current.edgeTypes);
-    created.setNodes(current.nodes);
-    created.setEdges(current.edges);
+    created.setNodes(nodesNow());
+    created.setEdges(edgesNow());
   };
 
   /**
@@ -625,15 +913,30 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
   }
 
   const started = engine as Engine;
+  syncHistory();
   syncMiniMap();
   syncControls();
   if (started.renderer === "webgl2" || current.renderer === "canvas2d") configure(started);
-  if (current.defaultViewport) {
-    started.setViewport(current.defaultViewport);
+  const initialViewport = current.viewport ?? current.defaultViewport;
+  if (initialViewport) {
+    started.setViewport(initialViewport);
   } else if (current.fitView !== false) {
     // Wait a frame so the canvas has been measured.
     requestAnimationFrame(() => requestAnimationFrame(() => engine === started && started.fitView()));
   }
   current.onInit?.(handle);
   return handle;
+}
+
+/**
+ * Adds a panel pinned to a side or corner of the flow (XY Flow's `<Panel>`), for
+ * buttons, legends and the like. Put your content inside the returned element; remove
+ * it to take the panel away.
+ */
+export function createPanel(handle: FlowHandle, options: { position?: PanelPosition | undefined } = {}): HTMLDivElement {
+  const panel = document.createElement("div");
+  panel.className = "thoth-flow__panel";
+  panel.style.cssText = panelStyle(options.position);
+  handle.overlay.append(panel);
+  return panel;
 }

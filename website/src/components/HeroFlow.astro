@@ -26,6 +26,8 @@
       panOnDrag: false,
       nodesConnectable: false,
       selectionMode: 'internal',
+      // Nodes stay inside the hero: dragging one past the edge stops it there.
+      nodeExtent: 'viewport',
       onNodesChange: (changes) => {
         let moved = false
         const next = nodes.map((n) => {

@@ -167,6 +167,8 @@ void main() {
 export interface RenderBatch {
   data: Float32Array;
   count: number;
+  /** Draw calls the last `present` issued: GPU draws for WebGL2, 2D drawing operations for Canvas 2D. */
+  drawCalls: number;
   begin(): void;
   /** Reserves one record and returns its offset into `data`. */
   next(): number;
@@ -188,6 +190,7 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string): WebG
 }
 
 export class Batch implements RenderBatch {
+  drawCalls = 0;
   data = new Float32Array(STRIDE * 4096);
   count = 0;
   private program: WebGLProgram;
@@ -273,6 +276,7 @@ export class Batch implements RenderBatch {
     gl.viewport(0, 0, width, height);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
+    this.drawCalls = 0;
     if (this.count === 0) return;
 
     gl.useProgram(this.program);
@@ -291,6 +295,7 @@ export class Batch implements RenderBatch {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, used);
     }
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count);
+    this.drawCalls = 1;
     gl.bindVertexArray(null);
   }
 }

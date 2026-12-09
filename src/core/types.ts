@@ -20,6 +20,9 @@ export interface Viewport {
 
 export type Side = "left" | "right" | "top" | "bottom";
 
+/** A rectangle as two corners, `[[left, top], [right, bottom]]` in flow units (XY Flow's `CoordinateExtent`). */
+export type CoordinateExtent = readonly [readonly [number, number], readonly [number, number]];
+
 /** Non-premultiplied colour, every channel 0..1. */
 export type RGBA = readonly [number, number, number, number];
 
@@ -42,6 +45,11 @@ export interface FlowNode {
    * node renderer's `hitRegion` (XY Flow takes a CSS selector here; a canvas has no DOM).
    */
   dragHandle?: string | undefined;
+  /**
+   * Where this node may be dragged or resized to. Narrows the flow's `nodeExtent`.
+   * Positions set in code are not clamped.
+   */
+  extent?: CoordinateExtent | undefined;
 }
 
 /** A colour as any CSS colour string or as an RGBA tuple. */
@@ -99,6 +107,11 @@ export interface FlowEdge {
   type?: string | undefined;
   data?: Record<string, unknown> | undefined;
   selected?: boolean | undefined;
+  /**
+   * Drawing layer. Negative: below every node. Positive: above every node. 0 (default):
+   * above background nodes (negative `zIndex`) and below the others.
+   */
+  zIndex?: number | undefined;
   /** Not drawn and not hit-tested. Edges of hidden nodes are hidden as well. */
   hidden?: boolean | undefined;
   /** `false` keeps the Delete key and `deleteElements` from removing the edge. */
@@ -115,6 +128,13 @@ export interface FlowEdge {
   labelBgBorderRadius?: number | undefined;
   markerStart?: EdgeMarkerType | EdgeMarker | undefined;
   markerEnd?: EdgeMarkerType | EdgeMarker | undefined;
+  /**
+   * Whether the ends of this edge can be dragged to other handles: `true` for both ends,
+   * or only "source" / "target". Overrides the flow's `edgesReconnectable`.
+   */
+  reconnectable?: boolean | "source" | "target" | undefined;
+  /** Width of the invisible band around the line that reacts to the pointer, in CSS px. Default 12. */
+  interactionWidth?: number | undefined;
 }
 
 /** Same shape as XY Flow's NodePositionChange. */
@@ -147,8 +167,28 @@ export interface RemoveChange {
   type: "remove";
 }
 
-export type NodeChange = NodePositionChange | NodeDimensionChange | SelectionChange | RemoveChange;
-export type EdgeChange = SelectionChange | RemoveChange;
+/** Same shape as XY Flow's NodeAddChange / EdgeAddChange: inserts `item` at `index`, or appends it. */
+export interface AddChange<T> {
+  type: "add";
+  item: T;
+  index?: number | undefined;
+}
+
+/** Same shape as XY Flow's NodeReplaceChange / EdgeReplaceChange: swaps the element with this id for `item`. */
+export interface ReplaceChange<T> {
+  id: string;
+  type: "replace";
+  item: T;
+}
+
+export type NodeChange<N extends FlowNode = FlowNode> =
+  | NodePositionChange
+  | NodeDimensionChange
+  | SelectionChange
+  | RemoveChange
+  | AddChange<N>
+  | ReplaceChange<N>;
+export type EdgeChange<E extends FlowEdge = FlowEdge> = SelectionChange | RemoveChange | AddChange<E> | ReplaceChange<E>;
 
 /** What a delete removes; `onBeforeDelete` may return a smaller set. */
 export interface DeleteElements {
@@ -168,6 +208,38 @@ export interface Connection {
   target: string;
   sourceHandle: string | null;
   targetHandle: string | null;
+}
+
+/** The handle a connection was started from, as `onConnectStart` reports it. */
+export interface OnConnectStartParams {
+  nodeId: string;
+  handleId: string | null;
+  handleType: "source" | "target";
+}
+
+/** How a connection attempt ended, as `onConnectEnd` reports it (a subset of XY Flow's `FinalConnectionState`). */
+export interface FinalConnectionState {
+  /** True when the attempt made a connection (`onConnect` was called). */
+  isValid: boolean;
+  fromNode: FlowNode;
+  fromHandle: HandleDef;
+  /** Node and handle it ended on; null when it was dropped on empty canvas or cancelled. */
+  toNode: FlowNode | null;
+  toHandle: HandleDef | null;
+  /** Where the pointer was, in flow units. */
+  to: XY;
+}
+
+/** Look of the line drawn while a connection is being made. Colours are CSS colours or RGBA tuples. */
+export interface ConnectionLineStyle {
+  /** Default light grey. */
+  stroke?: ColorInput | undefined;
+  /** In flow units. Default 1. */
+  strokeWidth?: number | undefined;
+  /** `[dash, gap]` in flow units. */
+  strokeDasharray?: readonly [number, number] | undefined;
+  /** Colour while over a handle that `isValidConnection` rejects. Default red. Thoth Flow extension. */
+  invalidStroke?: ColorInput | undefined;
 }
 
 export interface SelectionParams {
@@ -396,6 +468,11 @@ export type RendererKind = "webgl2" | "canvas2d";
 export interface FrameStats {
   frameMs: number;
   instances: number;
+  /**
+   * Draw calls of the frame: 1 on WebGL2 (every primitive in one instanced draw), one
+   * per primitive on Canvas 2D.
+   */
+  drawCalls: number;
   visibleNodes: number;
   visibleEdges: number;
   totalNodes: number;
@@ -459,4 +536,36 @@ export interface FlowInstance {
   getStats(): FrameStats;
   /** Which backend is drawing, or null before the canvas has started. */
   getRenderer(): RendererKind | null;
+  /**
+   * Replaces the nodes. Like every data helper below, calls in one task are applied
+   * together on the next microtask and reach `onNodesChange` as `add` / `replace` /
+   * `remove` changes; without a `nodes` prop the flow applies them itself.
+   */
+  setNodes(payload: FlowNode[] | ((nodes: FlowNode[]) => FlowNode[])): void;
+  setEdges(payload: FlowEdge[] | ((edges: FlowEdge[]) => FlowEdge[])): void;
+  addNodes(payload: FlowNode | FlowNode[]): void;
+  addEdges(payload: FlowEdge | FlowEdge[]): void;
+  /** Merges `update` into the node, or replaces it with `{ replace: true }`. */
+  updateNode(id: string, update: Partial<FlowNode> | ((node: FlowNode) => Partial<FlowNode>), options?: { replace?: boolean }): void;
+  /** Merges `update` into the node's `data`, or replaces `data` with `{ replace: true }`. */
+  updateNodeData(id: string, update: Record<string, unknown> | ((node: FlowNode) => Record<string, unknown>), options?: { replace?: boolean }): void;
+  updateEdge(id: string, update: Partial<FlowEdge> | ((edge: FlowEdge) => Partial<FlowEdge>), options?: { replace?: boolean }): void;
+  updateEdgeData(id: string, update: Record<string, unknown> | ((edge: FlowEdge) => Record<string, unknown>), options?: { replace?: boolean }): void;
+  /** Nodes, edges and viewport, for saving. */
+  toObject(): FlowObject;
+  /** Undoes the last step; false when there was none or `history` is off. */
+  undo(): boolean;
+  redo(): boolean;
+  canUndo(): boolean;
+  canRedo(): boolean;
+  clearHistory(): void;
+  /** Everything `fn` changes (data helpers included) is one undo step. Runs `fn` right away. */
+  batch(fn: () => void): void;
+}
+
+/** What `toObject()` returns. */
+export interface FlowObject {
+  nodes: FlowNode[];
+  edges: FlowEdge[];
+  viewport: Viewport;
 }

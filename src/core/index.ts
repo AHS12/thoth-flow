@@ -7,6 +7,7 @@
  */
 export {
   mount,
+  createPanel,
   FLOW_CALLBACK_KEYS,
   FLOW_OPTION_KEYS,
   type BackgroundOptions,
@@ -16,6 +17,8 @@ export {
 } from "./mount";
 export type { MiniMapOptions } from "./minimap";
 export type { ControlsOptions } from "./controls";
+export type { HistoryOptions, HistoryState } from "./history";
+export { panelStyle, type NodeToolbarHandle, type NodeToolbarOptions, type PanelPosition } from "./overlays";
 export { Engine, WebGL2UnavailableError, type EngineCallbacks, type EngineOptions, type KeyCode } from "./engine";
 export { applyEdgeChanges, applyNodeChanges, addEdge } from "./changes";
 export {

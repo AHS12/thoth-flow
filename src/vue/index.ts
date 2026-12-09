@@ -23,8 +23,18 @@ import {
 } from "vue";
 import {
   mount,
+  panelStyle,
+  type NodeToolbarHandle,
+  type NodeToolbarOptions,
+  type PanelPosition,
+  type Side,
   type BackgroundOptions,
   type Connection,
+  type ConnectionLineStyle,
+  type CoordinateExtent,
+  type EdgePathType,
+  type FinalConnectionState,
+  type OnConnectStartParams,
   type ControlsOptions,
   type DeleteElements,
   type EdgeChange,
@@ -36,6 +46,8 @@ import {
   type FlowNode,
   type FlowOptions,
   type FrameStats,
+  type HistoryOptions,
+  type HistoryState,
   type KeyCode,
   type MiniMapOptions,
   type NodeChange,
@@ -55,11 +67,34 @@ const flag = { type: Boolean, default: undefined } as const;
 export const ThothFlow = defineComponent({
   name: "ThothFlow",
   props: {
-    nodes: { type: Array as PropType<readonly FlowNode[]>, required: true },
-    edges: { type: Array as PropType<readonly FlowEdge[]>, required: true },
+    /** Controlled nodes; leave out to let the flow keep its own, starting from `defaultNodes`. */
+    nodes: { type: Array as PropType<readonly FlowNode[]>, default: undefined },
+    edges: { type: Array as PropType<readonly FlowEdge[]>, default: undefined },
+    defaultNodes: { type: Array as PropType<readonly FlowNode[]>, default: undefined },
+    defaultEdges: { type: Array as PropType<readonly FlowEdge[]>, default: undefined },
     nodeTypes: { type: Object as PropType<NodeRenderers>, required: true },
     edgeTypes: { type: Object as PropType<EdgeRenderers>, required: true },
     defaultViewport: { type: Object as PropType<Viewport>, default: undefined },
+    /** Controlled viewport; works with `v-model:viewport`. */
+    viewport: { type: Object as PropType<Viewport>, default: undefined },
+    /** `[[left, top], [right, bottom]]` in flow units, or "viewport". */
+    nodeExtent: { type: [Array, String] as PropType<CoordinateExtent | "viewport">, default: undefined },
+    translateExtent: { type: Array as unknown as PropType<CoordinateExtent>, default: undefined },
+    connectionMode: { type: String as PropType<"strict" | "loose">, default: undefined },
+    connectOnClick: flag,
+    connectionLineType: { type: String as PropType<EdgePathType>, default: undefined },
+    connectionLineStyle: { type: Object as PropType<ConnectionLineStyle>, default: undefined },
+    /** Edge ends can be dragged to other handles. Default false. */
+    edgesReconnectable: flag,
+    reconnectRadius: { type: Number, default: undefined },
+    elevateEdgesOnSelect: flag,
+    elevateNodesOnSelect: flag,
+    /** Undo and redo: `true` or `{ limit, mergeMs }`. Off by default. */
+    history: { type: [Boolean, Object] as PropType<boolean | HistoryOptions>, default: undefined },
+    undoKeyCode: { type: [String, Array] as PropType<KeyCode | null>, default: undefined },
+    redoKeyCode: { type: [String, Array] as PropType<KeyCode | null>, default: undefined },
+    /** A function, not an event, because it answers: whether two handles may be connected. */
+    isValidConnection: { type: Function as PropType<(connection: Connection) => boolean>, default: undefined },
     fitView: flag,
     minZoom: { type: Number, default: undefined },
     maxZoom: { type: Number, default: undefined },
@@ -74,7 +109,7 @@ export const ThothFlow = defineComponent({
     snapGrid: { type: Array as unknown as PropType<readonly [number, number]>, default: undefined },
     connectionRadius: { type: Number, default: undefined },
     selectionMode: { type: String as PropType<"props" | "internal">, default: undefined },
-    background: { type: Object as PropType<BackgroundOptions | null>, default: undefined },
+    background: { type: [Object, Array] as PropType<BackgroundOptions | readonly BackgroundOptions[] | null>, default: undefined },
     /** "webgl2" (default, falls back to Canvas 2D on its own) or "canvas2d" to force the fallback. Read once. */
     renderer: { type: String as PropType<RendererKind>, default: undefined },
     /** `true` or minimap options to show a minimap; off by default. */
@@ -109,6 +144,12 @@ export const ThothFlow = defineComponent({
     edgesChange: (_changes: EdgeChange[]) => true,
     selectionChange: (_selection: SelectionParams) => true,
     connect: (_connection: Connection) => true,
+    connectStart: (_event: MouseEvent, _params: OnConnectStartParams) => true,
+    connectEnd: (_event: MouseEvent | KeyboardEvent, _state: FinalConnectionState) => true,
+    "update:viewport": (_viewport: Viewport) => true,
+    reconnectStart: (_event: MouseEvent, _edge: FlowEdge, _handleType: "source" | "target") => true,
+    reconnect: (_oldEdge: FlowEdge, _newConnection: Connection) => true,
+    reconnectEnd: (_event: MouseEvent, _edge: FlowEdge, _handleType: "source" | "target", _state: FinalConnectionState) => true,
     nodeClick: (_event: MouseEvent, _node: FlowNode, _info: NodeHoverInfo) => true,
     nodeDoubleClick: (_event: MouseEvent, _node: FlowNode, _info: NodeHoverInfo) => true,
     nodeDragStart: (_event: MouseEvent, _node: FlowNode, _nodes: FlowNode[]) => true,
@@ -135,6 +176,7 @@ export const ThothFlow = defineComponent({
     edgesDelete: (_edges: FlowEdge[]) => true,
     delete: (_elements: DeleteElements) => true,
     interactiveChange: (_interactive: boolean) => true,
+    historyChange: (_state: HistoryState) => true,
   },
   setup(props, { emit, slots, expose }) {
     const container = shallowRef<HTMLDivElement | null>(null);
@@ -158,6 +200,12 @@ export const ThothFlow = defineComponent({
         onEdgesChange: (changes) => emit("edgesChange", changes),
         onSelectionChange: (selection) => emit("selectionChange", selection),
         onConnect: (connection) => emit("connect", connection),
+        onConnectStart: (event, params) => emit("connectStart", event, params),
+        onConnectEnd: (event, state) => emit("connectEnd", event, state),
+        isValidConnection: (connection) => props.isValidConnection?.(connection) ?? true,
+        onReconnectStart: (event, edge, handleType) => emit("reconnectStart", event, edge, handleType),
+        onReconnect: (oldEdge, connection) => emit("reconnect", oldEdge, connection),
+        onReconnectEnd: (event, edge, handleType, state) => emit("reconnectEnd", event, edge, handleType, state),
         onNodeClick: (event, node, info) => emit("nodeClick", event, node, info),
         onNodeDoubleClick: (event, node, info) => emit("nodeDoubleClick", event, node, info),
         onNodeDragStart: (event, node, nodes) => emit("nodeDragStart", event, node, nodes),
@@ -175,7 +223,10 @@ export const ThothFlow = defineComponent({
         onPaneClick: (event) => emit("paneClick", event),
         onPaneContextMenu: (event) => emit("paneContextMenu", event),
         onPaneMouseMove: (event) => emit("paneMouseMove", event),
-        onViewportChange: (viewport) => emit("viewportChange", viewport),
+        onViewportChange: (viewport) => {
+          emit("viewportChange", viewport);
+          emit("update:viewport", viewport);
+        },
         onFrame: (stats) => emit("frame", stats),
         onFallback: (error) => emit("fallback", error),
         onError: (error) => emit("error", error),
@@ -185,6 +236,7 @@ export const ThothFlow = defineComponent({
         onEdgesDelete: (edges) => emit("edgesDelete", edges),
         onDelete: (elements) => emit("delete", elements),
         onInteractiveChange: (interactive) => emit("interactiveChange", interactive),
+        onHistoryChange: (state) => emit("historyChange", state),
       });
     });
 
@@ -232,8 +284,23 @@ export const ThothFlow = defineComponent({
       },
       redraw: () => call((x) => x.redraw(), undefined),
       getStats: () =>
-        call((x) => x.getStats(), { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: "webgl2" }),
+        call((x) => x.getStats(), { frameMs: 0, instances: 0, drawCalls: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: "webgl2" }),
       getRenderer: () => call((x) => x.getRenderer(), null),
+      setNodes: (payload) => call((x) => x.setNodes(payload), undefined),
+      setEdges: (payload) => call((x) => x.setEdges(payload), undefined),
+      addNodes: (payload) => call((x) => x.addNodes(payload), undefined),
+      addEdges: (payload) => call((x) => x.addEdges(payload), undefined),
+      updateNode: (id, update, opts) => call((x) => x.updateNode(id, update, opts), undefined),
+      updateNodeData: (id, update, opts) => call((x) => x.updateNodeData(id, update, opts), undefined),
+      updateEdge: (id, update, opts) => call((x) => x.updateEdge(id, update, opts), undefined),
+      updateEdgeData: (id, update, opts) => call((x) => x.updateEdgeData(id, update, opts), undefined),
+      undo: () => call((x) => x.undo(), false),
+      redo: () => call((x) => x.redo(), false),
+      canUndo: () => call((x) => x.canUndo(), false),
+      canRedo: () => call((x) => x.canRedo(), false),
+      clearHistory: () => call((x) => x.clearHistory(), undefined),
+      batch: (fn) => (handle.value ? handle.value.batch(fn) : fn()),
+      toObject: () => call((x) => x.toObject(), { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }),
     };
     expose(instance);
 
@@ -256,6 +323,51 @@ export const ViewportPortal = defineComponent({
   },
 });
 
+/** Content pinned to a side or corner of the flow, like XY Flow's `<Panel>`. Use it inside `<ThothFlow>`. */
+export const Panel = defineComponent({
+  name: "Panel",
+  props: {
+    /** Default "top-left". */
+    position: { type: String as PropType<PanelPosition>, default: undefined },
+  },
+  setup(props, { slots }) {
+    return () => h("div", { class: "thoth-flow__panel", style: panelStyle(props.position) }, slots.default?.());
+  },
+});
+
+/**
+ * Content that follows a node, like XY Flow's `<NodeToolbar>`: shown while that node
+ * alone is selected unless `isVisible` says otherwise. Use it inside `<ThothFlow>`.
+ */
+export const NodeToolbar = defineComponent({
+  name: "NodeToolbar",
+  props: {
+    nodeId: { type: [String, Array] as PropType<string | readonly string[]>, required: true },
+    isVisible: { type: Boolean, default: undefined },
+    position: { type: String as PropType<Side>, default: undefined },
+    align: { type: String as PropType<"start" | "center" | "end">, default: undefined },
+    offset: { type: Number, default: undefined },
+  },
+  setup(props, { slots }) {
+    const handle = inject(HandleKey, null);
+    const element = shallowRef<HTMLDivElement | null>(null);
+    let toolbar: NodeToolbarHandle | null = null;
+    const options = (): NodeToolbarOptions => ({ nodeId: props.nodeId, isVisible: props.isVisible, position: props.position, align: props.align, offset: props.offset });
+    onMounted(() => {
+      if (handle?.value && element.value) toolbar = handle.value.attachNodeToolbar(element.value, options());
+    });
+    watch(
+      () => ({ ...props }),
+      () => toolbar?.update(options()),
+    );
+    onBeforeUnmount(() => {
+      toolbar?.destroy();
+      toolbar = null;
+    });
+    return () => h("div", { ref: element, class: "thoth-flow__node-toolbar" }, slots.default?.());
+  },
+});
+
 /** The canvas's imperative API, for components rendered inside `<ThothFlow>`. Null until it mounts. */
 export function useThothFlow(): ShallowRef<FlowInstance | null> {
   const handle = inject(HandleKey, null);
@@ -263,4 +375,4 @@ export function useThothFlow(): ShallowRef<FlowInstance | null> {
   return handle;
 }
 
-export type { FlowInstance, FlowOptions } from "thoth-flow";
+export type { FlowInstance, FlowOptions, NodeToolbarOptions, PanelPosition } from "thoth-flow";

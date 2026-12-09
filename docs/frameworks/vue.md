@@ -2,7 +2,7 @@
 title: 'Vue node editor and diagram component'
 sidebar:
   label: Vue
-description: "<ThothFlow>, <ViewportPortal> and useThothFlow() for Vue 3."
+description: "<ThothFlow>, <ViewportPortal>, <Panel>, <NodeToolbar> and useThothFlow() for Vue 3."
 ---
 
 ```ts
@@ -44,3 +44,5 @@ A template ref on `<ThothFlow>` exposes the instance methods (`fitView`, `setVie
 ## Slots
 
 The default slot is drawn above the canvas in screen space. Content inside `<ViewportPortal>` is placed in flow coordinates and pans and zooms with the diagram.
+
+`<Panel position="top-right">` pins content to a side or corner, and `<NodeToolbar nodeId="...">` keeps content next to a node while it is selected; both take pointer events. See [Backgrounds, panels and node toolbars](/concepts/overlays/). Use `v-model:viewport` for a controlled viewport; `isValidConnection`, like `onBeforeDelete`, is a function prop.

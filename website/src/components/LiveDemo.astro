@@ -48,7 +48,7 @@ const { scene = 'workflow', sizes = false, renderers = false, minimap = false, f
 </figure>
 
 <script>
-  import { addEdge, applyEdgeChanges, applyNodeChanges, mount, type FlowEdge, type FlowHandle, type FlowNode, type Viewport } from 'thoth-flow'
+  import { addEdge, applyEdgeChanges, applyNodeChanges, mount, reconnectEdge, type FlowEdge, type FlowHandle, type FlowNode, type Viewport } from 'thoth-flow'
   import { PALETTES, SCENES, sceneById, type ThemeName } from '@examples/shared'
   import type { ControlsOptions, EdgePathType, EdgeRenderers, MiniMapOptions, RGBA } from 'thoth-flow'
 
@@ -128,6 +128,10 @@ const { scene = 'workflow', sizes = false, renderers = false, minimap = false, f
     let labels = false
     let arrows = false
     let controls = false
+    let keepInView = false
+    let reconnect = false
+    // A fine and a coarse line grid by default; the Grid switch goes back to dots.
+    let grid = true
     const minimapToggle = host.querySelector<HTMLButtonElement>('.tf-demo__toggle')!
     let showMinimap = withMinimap
 
@@ -148,7 +152,16 @@ const { scene = 'workflow', sizes = false, renderers = false, minimap = false, f
       return {
         nodeTypes,
         edgeTypes: withFeatures ? shaped : edgeTypes,
-        background: { gap: 20, size: 1.5, color: palette.dots },
+        background: grid
+          ? [
+              // Faint 20-unit lines under stronger 100-unit ones, mixed from the theme's dot colour.
+              { variant: 'lines' as const, gap: 20, color: `color-mix(in srgb, ${palette.dots} 40%, ${palette.canvas})` },
+              { variant: 'lines' as const, gap: 100, color: `color-mix(in srgb, ${palette.dots} 85%, ${palette.canvas})` },
+            ]
+          : { gap: 20, size: 1.5, color: palette.dots },
+        nodeExtent: withFeatures && keepInView ? ('viewport' as const) : undefined,
+        edgesReconnectable: withFeatures && reconnect,
+        history: withFeatures,
         minimap: showMinimap ? minimapLook(theme) : false,
         controls: controls ? controlsLook(theme) : false,
       }
@@ -183,6 +196,7 @@ const { scene = 'workflow', sizes = false, renderers = false, minimap = false, f
           onNodesChange: (changes) => flow.update({ nodes: (nodes = applyNodeChanges(changes, nodes)) }),
           onEdgesChange: (changes) => flow.update({ edges: (edges = applyEdgeChanges(changes, edges)) }),
           onConnect: (connection) => flow.update({ edges: (edges = addEdge(connection, edges)) }),
+          onReconnect: (old, connection) => flow.update({ edges: (edges = reconnectEdge(old, connection, edges)) }),
           onFrame: (s) => {
             if (!withSizes && !withRenderers) return
             stats.textContent = `${s.visibleNodes.toLocaleString()} / ${s.totalNodes.toLocaleString()} on screen · ${s.frameMs.toFixed(1)} ms · ${RENDERER_NAMES[s.renderer]}`
@@ -283,6 +297,18 @@ const { scene = 'workflow', sizes = false, renderers = false, minimap = false, f
         toggle('Controls', () => controls, (on) => {
           controls = on
           flow.update({ controls: on ? controlsLook(theme) : false })
+        }),
+        toggle('Keep in view', () => keepInView, (on) => {
+          keepInView = on
+          flow.update(look())
+        }),
+        toggle('Reconnect', () => reconnect, (on) => {
+          reconnect = on
+          flow.update(look())
+        }),
+        toggle('Grid', () => grid, (on) => {
+          grid = on
+          flow.update(look())
         }),
       )
     }

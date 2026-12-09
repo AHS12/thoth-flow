@@ -3,6 +3,7 @@ import {
   addEdge,
   applyEdgeChanges,
   applyNodeChanges,
+  reconnectEdge,
   type Connection,
   type DeleteElements,
   type EdgeChange,
@@ -13,7 +14,7 @@ import {
   type FrameStats,
   type NodeChange,
 } from "thoth-flow";
-import { ThothFlow, ViewportPortal, type FlowInstance } from "thoth-flow/react";
+import { NodeToolbar, Panel, ThothFlow, ViewportPortal, type FlowInstance } from "thoth-flow/react";
 import { createGraph, edgeTypes, nodeTypes, runBench, SIZES, type BenchResult, type CardNode } from "@examples/shared";
 
 declare global {
@@ -30,9 +31,19 @@ const params = new URLSearchParams(location.search);
 const initialSize = Number(params.get("size")) || SIZES[0];
 const rendererParam = params.get("renderer") === "canvas2d" ? "canvas2d" : "webgl2";
 
-const background = { gap: 20, size: 1.5, color: "#cbd5e1" };
+const BACKGROUNDS = {
+  dots: { gap: 20, size: 1.5, color: "#cbd5e1" },
+  lines: [
+    { variant: "lines", gap: 20, color: "#eef2f7" },
+    { variant: "lines", gap: 100, color: "#dbe3ee" },
+  ],
+  cross: { variant: "cross", gap: 40, size: 8, color: "#cbd5e1" },
+} as const;
+type BackgroundKind = keyof typeof BACKGROUNDS;
 const PATHS: readonly EdgePathType[] = ["smoothstep", "step", "straight", "bezier", "simplebezier"];
 const MARKERS = ["none", "arrow", "arrowclosed"] as const;
+/** A fixed area for the "Fence" toggle: nodes and the view stay inside it. */
+const FENCE = [[0, 0], [3000, 3000]] as const;
 
 /** Applies the feature toggles to edges once per toggle, so edge objects stay stable between changes. */
 function decorateEdges(edges: FlowEdge[], labels: boolean, marker: (typeof MARKERS)[number]): FlowEdge[] {
@@ -64,6 +75,16 @@ export function App() {
   const [headerDrag, setHeaderDrag] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [autoPan, setAutoPan] = useState(true);
+
+  // 0.4.0 feature toggles.
+  const [keepInView, setKeepInView] = useState(false);
+  const [fence, setFence] = useState(false);
+  const [loose, setLoose] = useState(false);
+  const [noSelfLinks, setNoSelfLinks] = useState(true);
+  const [reconnectable, setReconnectable] = useState(true);
+  const [raiseEdges, setRaiseEdges] = useState(false);
+  const [undoable, setUndoable] = useState({ canUndo: false, canRedo: false });
+  const [backgroundKind, setBackgroundKind] = useState<BackgroundKind>("dots");
 
   const load = (count: number) => {
     const graph = createGraph(count);
@@ -165,6 +186,21 @@ export function App() {
         <button onClick={centerFirst}>Center first</button>
         <span className="stats">{log}</span>
       </div>
+      <div className="toolbar">
+        <button aria-pressed={keepInView} onClick={() => setKeepInView(!keepInView)}>Keep nodes in view</button>
+        <button aria-pressed={fence} onClick={() => setFence(!fence)}>Fence 0..3000</button>
+        <button aria-pressed={loose} onClick={() => setLoose(!loose)}>Loose connections</button>
+        <button aria-pressed={noSelfLinks} onClick={() => setNoSelfLinks(!noSelfLinks)}>Reject self-links</button>
+        <button aria-pressed={reconnectable} onClick={() => setReconnectable(!reconnectable)}>Reconnect edges</button>
+        <button aria-pressed={raiseEdges} onClick={() => setRaiseEdges(!raiseEdges)}>Raise selected edges</button>
+        <select aria-label="Background" value={backgroundKind} onChange={(e) => setBackgroundKind(e.target.value as BackgroundKind)}>
+          {Object.keys(BACKGROUNDS).map((k) => (
+            <option key={k}>{k}</option>
+          ))}
+        </select>
+        <button disabled={!undoable.canUndo} onClick={() => flow.current?.undo()}>Undo</button>
+        <button disabled={!undoable.canRedo} onClick={() => flow.current?.redo()}>Redo</button>
+      </div>
       <div className="canvas">
         {error ? (
           <p className="fallback">The GPU canvas could not start: {error}</p>
@@ -175,7 +211,7 @@ export function App() {
             edges={edges}
             nodeTypes={nodeTypes}
             edgeTypes={flowEdgeTypes}
-            background={background}
+            background={BACKGROUNDS[backgroundKind]}
             minimap
             controls={controls}
             panOnScroll={panOnScroll}
@@ -183,6 +219,23 @@ export function App() {
             autoPanOnNodeDrag={autoPan}
             autoPanOnConnect={autoPan}
             autoPanOnSelect={autoPan}
+            nodeExtent={keepInView ? "viewport" : fence ? FENCE : undefined}
+            translateExtent={fence ? FENCE : undefined}
+            connectionMode={loose ? "loose" : "strict"}
+            edgesReconnectable={reconnectable}
+            elevateEdgesOnSelect={raiseEdges}
+            history
+            onHistoryChange={setUndoable}
+            onReconnect={(oldEdge, connection) => setEdges((es) => reconnectEdge(oldEdge, connection, es))}
+            onReconnectEnd={(_event, edge, _end, state) => {
+              // Dropping an edge end on empty canvas deletes the edge, as in XY Flow's example.
+              if (!state.isValid && !state.toNode) setEdges((es) => es.filter((e) => e.id !== edge.id));
+            }}
+            isValidConnection={noSelfLinks ? (c) => c.source !== c.target : undefined}
+            connectionLineStyle={{ stroke: "#6366f1", strokeWidth: 1.5, strokeDasharray: [4, 3] }}
+            onConnectEnd={(_event, state) =>
+              setLog(state.isValid ? `Connected ${state.fromNode.id} → ${state.toNode?.id}` : `No connection from ${state.fromNode.id}`)
+            }
             renderer={rendererParam}
             onInit={(instance) => {
               window.thothFlow = instance;
@@ -197,6 +250,14 @@ export function App() {
             onFrame={onFrame}
             onError={(e) => setError(e.message)}
           >
+            <Panel position="top-right">
+              <div className="hint" style={{ position: "static" }}>Panel · top-right</div>
+            </Panel>
+            {first && (
+              <NodeToolbar nodeId={first.id}>
+                <div className="badge">Toolbar for {first.id}</div>
+              </NodeToolbar>
+            )}
             <div className="hint">Drag nodes · Shift-drag to select · Space-drag to pan · Delete removes the selection</div>
             {first && !first.hidden && (
               <ViewportPortal>

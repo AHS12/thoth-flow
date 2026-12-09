@@ -2,11 +2,11 @@
 title: 'React node editor and diagram component'
 sidebar:
   label: React
-description: "<ThothFlow>, <ViewportPortal> and useThothFlow() for React 18 and 19."
+description: "<ThothFlow>, <ViewportPortal>, <Panel>, <NodeToolbar> and useThothFlow() for React 18 and 19."
 ---
 
 ```tsx
-import { ThothFlow, ViewportPortal, useThothFlow, type FlowInstance } from 'thoth-flow/react'
+import { NodeToolbar, Panel, ThothFlow, ViewportPortal, useThothFlow, type FlowInstance } from 'thoth-flow/react'
 ```
 
 `<ThothFlow>` takes every option from the [API reference](/reference/api/) as a prop, with XY Flow's names: `nodes`, `edges`, `nodeTypes`, `edgeTypes`, `onNodesChange`, `onConnect`, `fitView`, `minZoom`, and so on. It also takes `className` and `style` for its container.
@@ -38,6 +38,8 @@ Children are drawn above the canvas in screen space: toolbars, legends, panels. 
 ```
 
 Both layers ignore pointer events by default so the canvas keeps receiving drags; set `pointer-events: auto` on anything interactive.
+
+`<Panel position="top-right">` pins content to a side or corner, and `<NodeToolbar nodeId="...">` keeps content next to a node while it is selected; both take pointer events. See [Backgrounds, panels and node toolbars](/concepts/overlays/).
 
 ## Next.js
 

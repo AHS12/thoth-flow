@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Thoth Flow · Performance lab</title>
+  </head>
+  <body>
+    <main class="lab">
+      <header>
+        <h1>Thoth Flow performance lab</h1>
+        <p>
+          Seeded datasets, driven through the public API, measured with the library's own frame statistics. Keep this tab in
+          front while it runs: browsers slow down animation frames in background tabs.
+        </p>
+      </header>
+      <section class="controls">
+        <div class="presets">
+          <button data-preset="quick">Quick set</button>
+          <button data-preset="all">Everything</button>
+          <button data-preset="none">None</button>
+          <label>Frames per phase <select id="frames"><option>40</option><option selected>120</option><option>240</option></select></label>
+          <button id="run" class="primary">Run</button>
+          <button id="stop" disabled>Stop</button>
+        </div>
+        <div id="scenarios" class="scenarios"></div>
+      </section>
+      <p id="status" class="status" role="status"></p>
+      <div id="stage" class="stage" aria-label="Benchmark canvas"></div>
+      <section class="results">
+        <div class="actions">
+          <button id="json" disabled>Download JSON</button>
+          <button id="markdown" disabled>Copy Markdown</button>
+        </div>
+        <table id="table"></table>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

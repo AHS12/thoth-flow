@@ -9,7 +9,7 @@ import { CanvasBatch } from "./canvas-batch";
 import { Recorder, type Cmd } from "./display-list";
 import { getViewportForBounds } from "./graph";
 import { parseColor } from "./color";
-import { distanceToPolylineSq, edgePathGeometry, smoothStepGeometry } from "./path";
+import { distanceToPolylineSq, edgePathGeometry } from "./path";
 import { commandsToSvg, polylineToSvg, triangleToSvg } from "./svg";
 import {
   type Connection,
@@ -17,6 +17,10 @@ import {
   type EdgeControl,
   type EdgeControlDrag,
   type ColorInput,
+  type ConnectionLineStyle,
+  type CoordinateExtent,
+  type FinalConnectionState,
+  type OnConnectStartParams,
   type EdgeGeometry,
   type EdgeMarker,
   type EdgeMarkerType,
@@ -76,6 +80,11 @@ interface EdgeCache {
   decorationSelected: boolean;
   /** Arrowheads in flow units, computed with the geometry; null when the edge has none. */
   markers: MarkerGeometry[] | null;
+  /** Bounding box of the path in flow units, so hit tests can skip far-away edges cheaply. */
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
 }
 
 interface MarkerGeometry {
@@ -171,6 +180,15 @@ export interface EngineCallbacks {
   onEdgesChange?: ((changes: EdgeChange[]) => void) | undefined;
   onSelectionChange?: ((selection: SelectionParams) => void) | undefined;
   onConnect?: ((connection: Connection) => void) | undefined;
+  onConnectStart?: ((event: MouseEvent, params: OnConnectStartParams) => void) | undefined;
+  onConnectEnd?: ((event: MouseEvent | KeyboardEvent, state: FinalConnectionState) => void) | undefined;
+  isValidConnection?: ((connection: Connection) => boolean) | undefined;
+  /** The undo or redo key combination was pressed inside the canvas. */
+  onUndo?: (() => void) | undefined;
+  onRedo?: (() => void) | undefined;
+  onReconnectStart?: ((event: MouseEvent, edge: FlowEdge, handleType: "source" | "target") => void) | undefined;
+  onReconnect?: ((oldEdge: FlowEdge, newConnection: Connection) => void) | undefined;
+  onReconnectEnd?: ((event: MouseEvent, edge: FlowEdge, handleType: "source" | "target", state: FinalConnectionState) => void) | undefined;
   onNodeClick?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
   onNodeDoubleClick?: ((event: MouseEvent, node: FlowNode, info: NodeHoverInfo) => void) | undefined;
   onNodeDragStart?: ((event: MouseEvent, node: FlowNode, nodes: FlowNode[]) => void) | undefined;
@@ -250,6 +268,30 @@ export interface EngineOptions {
   zoomActivationKeyCode: KeyCode | null;
   /** Deletes the selected nodes and edges. */
   deleteKeyCode: KeyCode | null;
+  /**
+   * Where nodes may be dragged or resized to: a flow-space rectangle, or "viewport"
+   * to keep them inside the visible part of the canvas (a Thoth Flow extension).
+   */
+  nodeExtent: CoordinateExtent | "viewport" | null;
+  /** "strict": source handles connect to target handles. "loose": any handle connects to any other. */
+  connectionMode: "strict" | "loose";
+  /** Click a handle, then another, to connect them. */
+  connectOnClick: boolean;
+  connectionLineType: EdgePathType;
+  connectionLineStyle: ConnectionLineStyle | null;
+  /** Ends of edges can be dragged to other handles (each edge's `reconnectable` overrides it). */
+  edgesReconnectable: boolean;
+  /** How close (CSS px) a press must be to an edge end to pick it up. */
+  reconnectRadius: number;
+  /** Selected edges are drawn above nodes. */
+  elevateEdgesOnSelect: boolean;
+  /** Selected (and dragged) nodes are drawn above the other nodes. */
+  elevateNodesOnSelect: boolean;
+  /** Key combinations such as "Mod+z" ("Mod" is Ctrl, or Cmd on a Mac). Null: off. */
+  undoKeyCode: KeyCode | null;
+  redoKeyCode: KeyCode | null;
+  /** Where the view may go, in flow units. */
+  translateExtent: CoordinateExtent | null;
 }
 
 /** A key name (`KeyboardEvent.key` or `.code`, e.g. "Delete", "Space", "Shift") or a list of alternatives. */
@@ -284,7 +326,57 @@ const DEFAULT_OPTIONS: EngineOptions = {
   panActivationKeyCode: "Space",
   zoomActivationKeyCode: ["Meta", "Control"],
   deleteKeyCode: ["Backspace", "Delete"],
+  nodeExtent: null,
+  translateExtent: null,
+  connectionMode: "strict",
+  connectOnClick: true,
+  connectionLineType: "smoothstep",
+  connectionLineStyle: null,
+  edgesReconnectable: false,
+  reconnectRadius: 10,
+  elevateEdgesOnSelect: false,
+  elevateNodesOnSelect: true,
+  undoKeyCode: null,
+  redoKeyCode: null,
 };
+
+/** A connection being made, by dragging or by clicking two handles. */
+interface Connecting {
+  nodeId: string;
+  handle: HandleDef;
+  to: XY;
+  target: { nodeId: string; handle: HandleDef } | null;
+  /** Whether `target` may be connected; only asked again when the target changes. */
+  valid: boolean;
+  /** `nodeId/handleId` of the target `valid` was computed for. */
+  checked: string;
+}
+
+/** A limit as edges, every one optional (±Infinity). */
+interface Bounds {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+const UNBOUNDED: Bounds = { x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity };
+
+function boundsOfExtent(extent: CoordinateExtent): Bounds {
+  return { x0: extent[0][0], y0: extent[0][1], x1: extent[1][0], y1: extent[1][1] };
+}
+
+function intersect(a: Bounds, b: Bounds): Bounds {
+  return { x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) };
+}
+
+/** Clamps a move so a box spanning [lo, hi] stays within [min, max]; a box wider than the room keeps its start edge in. */
+function clampMove(move: number, lo: number, hi: number, min: number, max: number): number {
+  const least = min - lo;
+  const most = max - hi;
+  if (least > most) return least;
+  return Math.min(most, Math.max(least, move));
+}
 
 const MODIFIERS: Record<string, "shiftKey" | "ctrlKey" | "metaKey" | "altKey"> = { Shift: "shiftKey", Control: "ctrlKey", Meta: "metaKey", Alt: "altKey" };
 
@@ -295,6 +387,24 @@ function keyList(code: KeyCode | null): readonly string[] {
 /** True when a key event is one of `code`'s keys. "Space" also matches the " " key. */
 function isKey(code: KeyCode | null, event: KeyboardEvent): boolean {
   return keyList(code).some((k) => event.key === k || event.code === k || (k === "Space" && event.key === " "));
+}
+
+/**
+ * True when a key event is one of `code`'s combinations, such as "Mod+z" or
+ * "Mod+Shift+z". "Mod" is Ctrl or Cmd. Shift and Alt must match exactly, so
+ * "Mod+z" is not also "Mod+Shift+z".
+ */
+function isCombo(code: KeyCode | null, event: KeyboardEvent): boolean {
+  return keyList(code).some((combo) => {
+    const parts = combo.split("+");
+    const key = (parts.pop() ?? "").toLowerCase();
+    const mods = new Set(parts.map((m) => m.toLowerCase()));
+    if (event.key.toLowerCase() !== key && event.code.toLowerCase() !== key && event.code.toLowerCase() !== `key${key}`) return false;
+    const ctrl = mods.has("control") || mods.has("ctrl");
+    const meta = mods.has("meta") || mods.has("cmd");
+    if (mods.has("mod") ? !(event.ctrlKey || event.metaKey) : event.ctrlKey !== ctrl || event.metaKey !== meta) return false;
+    return event.shiftKey === mods.has("shift") && event.altKey === mods.has("alt");
+  });
 }
 
 /** Editable targets keep their keys: typing in an input must never delete nodes. */
@@ -316,7 +426,8 @@ const LOD_CHIP_PX = 14;
 const DRAG_THRESHOLD = 3;
 /** Distance from the canvas edge (CSS px) where auto-pan starts. */
 const AUTO_PAN_MARGIN = 40;
-const EDGE_HIT_PX = 6;
+/** Default `interactionWidth` of an edge, in CSS px (half of it on each side of the line). */
+const EDGE_HIT_WIDTH = 12;
 const DOUBLE_CLICK_MS = 300;
 /** Radius of a connection handle's hit area, in flow units (XY Flow handles are 10px wide). */
 const HANDLE_HIT = 6;
@@ -324,6 +435,10 @@ const RESIZE_HANDLE_PX = 12;
 const MAX_EXPORT_PX = 8192;
 
 const CONNECTION_LINE: RGBA = [0.694, 0.694, 0.718, 1];
+const CONNECTION_INVALID: RGBA = [0.937, 0.267, 0.267, 1];
+/** Id of a stand-in handle for an edge end attached to no declared handle; reported as `null`. */
+const NO_HANDLE = "\u0000";
+const RECONNECT_GRIP_PX = 4;
 const SELECTION_FILL: RGBA = [0, 0.349, 0.863, 0.08];
 const SELECTION_STROKE: RGBA = [0, 0.349, 0.863, 0.8];
 const NO_RADIUS = [0, 0, 0, 0] as const;
@@ -339,7 +454,7 @@ function overlaps(box: Rect, area: Rect, partially: boolean): boolean {
 
 const cellKey = (cx: number, cy: number) => (cx + 0x8000) * 0x10000 + (cy + 0x8000);
 
-type Mode = "pending" | "drag" | "pan" | "box" | "resize" | "control" | "connect" | "none";
+type Mode = "pending" | "drag" | "pan" | "box" | "resize" | "control" | "connect" | "reconnect" | "none";
 
 interface Press {
   pointerId: number;
@@ -355,10 +470,21 @@ interface Press {
   panKey: boolean;
   nodeIndex: number;
   edge: FlowEdge | null;
-  drag?: { primary: string; starts: Map<string, XY> };
+  drag?: {
+    primary: string;
+    starts: Map<string, XY>;
+    /** Box around the dragged nodes at the start, for clamping the group as one block. */
+    box: Bounds;
+    /** Moves allowed by the nodes' own `extent`s, as a range of dx and dy; null when none has one. */
+    own: Bounds | null;
+  };
   resize?: { id: string; dirX: number; dirY: number; x: number; y: number; w: number; h: number; spec: ResizeSpec; sin: number; cos: number };
   control?: { edge: FlowEdge; controlId: string; labelX: number; labelY: number };
-  connect?: { nodeId: string; handle: HandleDef; to: XY; target: { nodeId: string; handle: HandleDef } | null };
+  connect?: Connecting;
+  /** An edge end picked up to move to another handle. */
+  reconnect?: { edge: FlowEdge; end: "source" | "target" };
+  /** The handle pressed while a click-to-connect was waiting for its second handle. */
+  connectEnd?: { nodeId: string; handle: HandleDef };
   box?: { x: number; y: number };
 }
 
@@ -439,11 +565,15 @@ export class Engine {
   /** True after a press inside this canvas until a press elsewhere: keyboard shortcuts apply. */
   private active = false;
   private autoPanFrame = 0;
+  /** First handle of a click-to-connect, waiting for the second click. */
+  private clickConnect: Connecting | null = null;
   private lastMove: { event: PointerEvent; x: number; y: number } | null = null;
 
   /** 1 for a node with `hidden: true`; the index, culling and hit tests skip them. */
   private hiddenFlags = new Uint8Array(0);
   private hiddenCount = 0;
+  /** True when some edge has a non-zero `zIndex`: edges are then drawn in three layers. */
+  private edgeLayers = false;
   /** Edges that can be drawn: not hidden and not attached to a hidden node. Same array as `edges` when nothing is hidden. */
   private drawEdges: readonly FlowEdge[] = [];
 
@@ -476,7 +606,7 @@ export class Engine {
       }
     }
 
-    this.stats = { frameMs: 0, instances: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: this.renderer };
+    this.stats = { frameMs: 0, instances: 0, drawCalls: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: this.renderer };
 
     canvas.addEventListener("pointerdown", this.onPointerDown);
     canvas.addEventListener("pointermove", this.onPointerMove);
@@ -507,6 +637,7 @@ export class Engine {
       // disagree (browser device emulation, some zoom levels); trusting the latter would draw the
       // scene too large or too small for the buffer.
       this.dpr = this.deviceWidth / this.cssWidth;
+      if (this.options.translateExtent) this.reclampViewport();
       this.requestRender();
     });
     try {
@@ -523,7 +654,9 @@ export class Engine {
   }
 
   setOptions(options: Partial<EngineOptions>): void {
+    const extent = this.options.translateExtent;
     this.options = { ...this.options, ...options };
+    if (this.options.translateExtent !== extent) this.reclampViewport();
     this.requestRender();
   }
 
@@ -565,7 +698,11 @@ export class Engine {
     if (edges === this.edges) return;
     this.edges = edges;
     this.edgeById.clear();
-    for (const edge of edges) this.edgeById.set(edge.id, edge);
+    this.edgeLayers = false;
+    for (const edge of edges) {
+      this.edgeById.set(edge.id, edge);
+      if (edge.zIndex !== undefined && edge.zIndex !== 0) this.edgeLayers = true;
+    }
     this.refreshDrawEdges();
     if (this.edgeCache.size > edges.length * 2 + 64) this.edgeCache.clear();
     if (this.options.selectionMode === "props") {
@@ -769,7 +906,7 @@ export class Engine {
   private orderOf(i: number): number {
     const node = this.nodes[i] as FlowNode;
     const z = node.zIndex ?? 0;
-    const raised = z >= 0 && (this.selNodes.has(node.id) || this.press?.drag?.starts.has(node.id) === true);
+    const raised = z >= 0 && this.options.elevateNodesOnSelect && (this.selNodes.has(node.id) || this.press?.drag?.starts.has(node.id) === true);
     return z + (raised ? 1000 : 0);
   }
 
@@ -855,7 +992,33 @@ export class Engine {
     return Math.min(this.options.maxZoom, Math.max(this.options.minZoom, zoom));
   }
 
+  /**
+   * Keeps the visible area inside `translateExtent`. On an axis where the extent is
+   * smaller than the view, the extent is centred instead of pinned to one edge.
+   */
+  private clampViewport(v: Viewport): Viewport {
+    const extent = this.options.translateExtent;
+    if (!extent) return v;
+    const z = v.zoom;
+    const axis = (pos: number, size: number, lo: number, hi: number) => {
+      const most = -lo * z;
+      const least = size - hi * z;
+      if (least > most) return (least + most) / 2;
+      return Math.min(most, Math.max(least, pos));
+    };
+    const x = axis(v.x, this.cssWidth, extent[0][0], extent[1][0]);
+    const y = axis(v.y, this.cssHeight, extent[0][1], extent[1][1]);
+    return x === v.x && y === v.y ? v : { x, y, zoom: z };
+  }
+
+  /** Re-applies the view limits after the canvas or the limits changed. */
+  private reclampViewport(): void {
+    const clamped = this.clampViewport(this.viewport);
+    if (clamped !== this.viewport) this.applyViewport(clamped);
+  }
+
   private applyViewport(next: Viewport): void {
+    next = this.clampViewport(next);
     if (next.zoom !== this.viewport.zoom) this.lastZoomChange = performance.now();
     this.viewport = next;
     this.callbacks.onViewportChange?.({ ...next });
@@ -1088,6 +1251,20 @@ export class Engine {
     }
   }
 
+  /** Number of selected nodes; for overlays such as node toolbars. */
+  selectedNodeCount(): number {
+    return this.selNodes.size;
+  }
+
+  isNodeSelected(id: string): boolean {
+    return this.selNodes.has(id);
+  }
+
+  /** True while the user is dragging nodes. */
+  isDraggingNodes(): boolean {
+    return this.press?.mode === "drag";
+  }
+
   /** Size of the canvas in CSS pixels. */
   getSize(): { width: number; height: number } {
     return { width: this.cssWidth, height: this.cssHeight };
@@ -1113,14 +1290,19 @@ export class Engine {
     return best;
   }
 
-  private pickEdge(flow: XY): FlowEdge | null {
-    const limit = EDGE_HIT_PX / this.viewport.zoom;
+  private pickEdge(flow: XY, layer: number | null = null): FlowEdge | null {
+    const zoom = this.viewport.zoom;
     let best: FlowEdge | null = null;
-    let bestDistance = limit * limit;
+    // Distances relative to each edge's own reach, so a wide hit band never beats a closer thin one unfairly.
+    let bestScore = 1;
     for (const entry of this.visibleEdges) {
-      const d = distanceToPolylineSq(entry.geometry.points, flow.x, flow.y);
-      if (d <= bestDistance) {
-        bestDistance = d;
+      if (layer !== null && this.edgeLayer(entry.edge) !== layer) continue;
+      const reach = (entry.edge.interactionWidth ?? EDGE_HIT_WIDTH) / 2 / zoom;
+      // Box test first: most edges are nowhere near the pointer, and this skips the polyline walk.
+      if (flow.x < entry.minX - reach || flow.x > entry.maxX + reach || flow.y < entry.minY - reach || flow.y > entry.maxY + reach) continue;
+      const score = distanceToPolylineSq(entry.geometry.points, flow.x, flow.y) / (reach * reach);
+      if (score <= bestScore) {
+        bestScore = score;
         best = entry.edge;
       }
     }
@@ -1129,6 +1311,11 @@ export class Engine {
 
   /** Node (preferring foreground ones) or, failing that, edge under a point. */
   private pick(flow: XY): { nodeIndex: number; edge: FlowEdge | null } {
+    // Edges drawn above the nodes are hit before them.
+    if (this.layered()) {
+      const top = this.pickEdge(flow, 1);
+      if (top) return { nodeIndex: -1, edge: top };
+    }
     let nodeIndex = this.pickNode(flow);
     let edge: FlowEdge | null = null;
     // Background nodes (negative z, e.g. zones) sit under edges.
@@ -1146,8 +1333,8 @@ export class Engine {
     return cache.handles;
   }
 
-  /** Nearest connection handle of `type` within `radius` flow units of a point. */
-  private pickHandle(flow: XY, type: "source" | "target", radius: number): { nodeId: string; handle: HandleDef } | null {
+  /** Nearest connection handle of `type` (any type when null) within `radius` flow units of a point. */
+  private pickHandle(flow: XY, type: "source" | "target" | null, radius: number): { nodeId: string; handle: HandleDef } | null {
     const candidates: number[] = [];
     this.query(flow.x - radius, flow.y - radius, flow.x + radius, flow.y + radius, candidates);
     let best: { nodeId: string; handle: HandleDef } | null = null;
@@ -1156,7 +1343,7 @@ export class Engine {
       const ox = this.nodeX(i);
       const oy = this.nodeY(i);
       for (const handle of this.handlesOf(i)) {
-        if (handle.type !== type) continue;
+        if (type !== null && handle.type !== type) continue;
         const dx = ox + handle.x - flow.x;
         const dy = oy + handle.y - flow.y;
         const d = dx * dx + dy * dy;
@@ -1167,6 +1354,120 @@ export class Engine {
       }
     }
     return best;
+  }
+
+  /** Handle a connection can start from: source handles, or any handle in loose mode. */
+  private pickStartHandle(flow: XY): { nodeId: string; handle: HandleDef } | null {
+    return this.pickHandle(flow, this.options.connectionMode === "loose" ? null : "source", HANDLE_HIT);
+  }
+
+  /** Handle a connection from `from` may end on, within `radius`: not the start handle itself. */
+  private pickEndHandle(from: Connecting, flow: XY, radius: number): { nodeId: string; handle: HandleDef } | null {
+    const loose = this.options.connectionMode === "loose";
+    const found = this.pickHandle(flow, loose ? null : from.handle.type === "source" ? "target" : "source", radius);
+    if (!found || (found.nodeId === from.nodeId && found.handle.id === from.handle.id)) return null;
+    return found;
+  }
+
+  /** The connection between two handles, with the source side first. */
+  private connectionOf(from: { nodeId: string; handle: HandleDef }, to: { nodeId: string; handle: HandleDef }): Connection {
+    // In loose mode a drag can start on a target handle; turn it around so `source` stays a source when it can.
+    const swap = from.handle.type === "target" && to.handle.type === "source";
+    const a = swap ? to : from;
+    const b = swap ? from : to;
+    return { source: a.nodeId, sourceHandle: a.handle.id === NO_HANDLE ? null : a.handle.id, target: b.nodeId, targetHandle: b.handle.id === NO_HANDLE ? null : b.handle.id };
+  }
+
+  /** Whether the given end of an edge may be dragged to another handle. */
+  private reconnectableEnd(edge: FlowEdge, end: "source" | "target"): boolean {
+    const own = edge.reconnectable;
+    if (own === undefined) return this.options.edgesReconnectable;
+    return own === true || own === end;
+  }
+
+  /** An end of a reconnectable edge near a point; selected edges first, as they sit on top. */
+  private pickReconnect(flow: XY): Press["reconnect"] | null {
+    if (!this.options.nodesConnectable) return null;
+    const r = this.options.reconnectRadius / this.viewport.zoom;
+    let best: Press["reconnect"] | null = null;
+    let bestScore = Infinity;
+    for (const entry of this.visibleEdges) {
+      const edge = entry.edge;
+      if (!this.options.edgesReconnectable && edge.reconnectable === undefined) continue;
+      const pts = entry.geometry.points;
+      const n = pts.length;
+      const ends = [
+        ["source", pts[0] as number, pts[1] as number],
+        ["target", pts[n - 2] as number, pts[n - 1] as number],
+      ] as const;
+      for (const [end, x, y] of ends) {
+        if (!this.reconnectableEnd(edge, end)) continue;
+        const d = Math.hypot(x - flow.x, y - flow.y);
+        if (d > r) continue;
+        const score = d - (this.selEdges.has(edge.id) ? r : 0);
+        if (score < bestScore) {
+          bestScore = score;
+          best = { edge, end };
+        }
+      }
+    }
+    return best;
+  }
+
+  /** The handle an edge is attached to at one end, as a connection can start from it. */
+  private edgeHandle(edge: FlowEdge, end: "source" | "target"): { nodeId: string; handle: HandleDef } | null {
+    const nodeId = end === "source" ? edge.source : edge.target;
+    const handleId = end === "source" ? edge.sourceHandle : edge.targetHandle;
+    const i = this.nodeIndex.get(nodeId);
+    if (i === undefined) return null;
+    const declared = this.handlesOf(i).find((h) => h.type === end && h.id === (handleId ?? h.id));
+    if (declared && (handleId != null || this.handlesOf(i).filter((h) => h.type === end).length === 1)) return { nodeId, handle: declared };
+    // No matching declared handle: describe the anchor the edge is drawn to.
+    const node = this.nodes[i] as FlowNode;
+    const at = this.endpoint(node, i, handleId, end);
+    return { nodeId, handle: { id: handleId ?? NO_HANDLE, type: end, x: at.x - this.nodeX(i), y: at.y - this.nodeY(i), side: at.side } };
+  }
+
+  /** Points a connection at `flow`: finds the handle there and asks `isValidConnection` when it changed. */
+  private aim(c: Connecting, flow: XY): void {
+    c.to = flow;
+    c.target = this.pickEndHandle(c, flow, this.options.connectionRadius);
+    const key = c.target ? `${c.target.nodeId}/${c.target.handle.id}` : "";
+    if (key === c.checked) return;
+    c.checked = key;
+    const check = this.callbacks.isValidConnection;
+    c.valid = c.target !== null && (!check || check(this.connectionOf(c, c.target)));
+  }
+
+  /** Reports how a connection attempt ended, and connects when it ended on a valid handle. */
+  private finishConnect(c: Connecting, event: MouseEvent | KeyboardEvent, connect: boolean): void {
+    const i = this.nodeIndex.get(c.nodeId);
+    const made = connect && c.target !== null && c.valid;
+    if (made && c.target) this.callbacks.onConnect?.(this.connectionOf(c, c.target));
+    if (i === undefined) return;
+    const ti = c.target ? this.nodeIndex.get(c.target.nodeId) : undefined;
+    this.callbacks.onConnectEnd?.(event, {
+      isValid: made,
+      fromNode: this.nodes[i] as FlowNode,
+      fromHandle: c.handle,
+      toNode: ti === undefined ? null : (this.nodes[ti] as FlowNode),
+      toHandle: c.target?.handle ?? null,
+      to: { ...c.to },
+    });
+  }
+
+  private startConnect(event: MouseEvent, start: { nodeId: string; handle: HandleDef }, flow: XY): Connecting {
+    this.callbacks.onConnectStart?.(event, { nodeId: start.nodeId, handleId: start.handle.id, handleType: start.handle.type });
+    return { ...start, to: flow, target: null, valid: false, checked: "" };
+  }
+
+  private cancelClickConnect(event: MouseEvent | KeyboardEvent): void {
+    const pending = this.clickConnect;
+    if (!pending) return;
+    this.clickConnect = null;
+    pending.target = null;
+    this.finishConnect(pending, event, false);
+    this.requestRender();
   }
 
   private resizeSpecOf(i: number): ResizeSpec | null {
@@ -1300,10 +1601,15 @@ export class Engine {
     if (event.button === 0 && !press.panKey) {
       const resize = this.options.nodesDraggable ? this.pickResize(flow) : null;
       const control = resize ? null : this.pickControl(flow);
-      const handle = resize || control || !this.options.nodesConnectable ? null : this.pickHandle(flow, "source", HANDLE_HIT);
-      if (resize) press.resize = resize;
+      const pending = this.clickConnect;
+      const end = pending && this.options.nodesConnectable ? this.pickEndHandle(pending, flow, HANDLE_HIT) : null;
+      const reconnect = resize || control || end ? null : this.pickReconnect(flow);
+      const handle = resize || control || end || reconnect || !this.options.nodesConnectable ? null : this.pickStartHandle(flow);
+      if (end) press.connectEnd = end;
+      else if (resize) press.resize = resize;
       else if (control) press.control = control;
-      else if (handle) press.connect = { ...handle, to: flow, target: null };
+      else if (reconnect) press.reconnect = reconnect;
+      else if (handle) press.connect = { ...handle, to: flow, target: null, valid: false, checked: "" };
       else {
         const hit = this.pick(flow);
         press.nodeIndex = hit.nodeIndex;
@@ -1325,8 +1631,22 @@ export class Engine {
     } else if (press.control) {
       press.mode = "control";
       this.callbacks.onEdgeControlDrag?.({ ...press.control, phase: "start", dx: 0, dy: 0 });
+    } else if (press.reconnect) {
+      // The end that stays put is where the new connection starts from.
+      const { edge, end } = press.reconnect;
+      const fixed = this.edgeHandle(edge, end === "source" ? "target" : "source");
+      if (fixed) {
+        press.mode = "reconnect";
+        this.cancelClickConnect(event);
+        press.connect = { ...fixed, to: press.startFlow, target: null, valid: false, checked: "" };
+        this.callbacks.onReconnectStart?.(event, edge, end);
+      } else {
+        press.mode = "none";
+      }
     } else if (press.connect) {
       press.mode = "connect";
+      this.cancelClickConnect(event);
+      press.connect = this.startConnect(event, press.connect, press.startFlow);
     } else {
       const node = press.nodeIndex >= 0 ? (this.nodes[press.nodeIndex] as FlowNode) : null;
       if (press.panKey) {
@@ -1343,12 +1663,29 @@ export class Engine {
         }
         const ids = this.selNodes.has(node.id) ? [...this.selNodes] : [node.id];
         const starts = new Map<string, XY>();
+        const box: Bounds = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+        let own: Bounds | null = null;
         for (const id of ids) {
           const i = this.nodeIndex.get(id);
           if (i === undefined || (this.nodes[i] as FlowNode).draggable === false) continue;
-          starts.set(id, { x: this.nodeX(i), y: this.nodeY(i) });
+          const x = this.nodeX(i);
+          const y = this.nodeY(i);
+          const w = this.nodeW(i);
+          const h = this.nodeH(i);
+          starts.set(id, { x, y });
+          box.x0 = Math.min(box.x0, x);
+          box.y0 = Math.min(box.y0, y);
+          box.x1 = Math.max(box.x1, x + w);
+          box.y1 = Math.max(box.y1, y + h);
+          const extent = (this.nodes[i] as FlowNode).extent;
+          if (extent) {
+            // The moves that keep this node inside its own extent.
+            const b = boundsOfExtent(extent);
+            const range = { x0: b.x0 - x, y0: b.y0 - y, x1: b.x1 - (x + w), y1: b.y1 - (y + h) };
+            own = own ? intersect(own, range) : range;
+          }
         }
-        press.drag = { primary: node.id, starts };
+        press.drag = { primary: node.id, starts, box, own };
         press.mode = "drag";
         this.callbacks.onNodeDragStart?.(event, this.liveNode(press.nodeIndex), this.nodesOf(starts.keys()));
       } else if (node && press.button === 0) {
@@ -1363,7 +1700,7 @@ export class Engine {
         press.mode = "none";
       }
     }
-    this.canvas.style.cursor = press.mode === "pan" || press.mode === "drag" ? "grabbing" : press.mode === "connect" ? "crosshair" : this.canvas.style.cursor;
+    this.canvas.style.cursor = press.mode === "pan" || press.mode === "drag" ? "grabbing" : press.mode === "connect" || press.mode === "reconnect" ? "crosshair" : this.canvas.style.cursor;
   }
 
   private onPointerMove = (event: PointerEvent): void => {
@@ -1383,6 +1720,10 @@ export class Engine {
     }
     const press = this.press;
     if (!press) {
+      if (this.clickConnect) {
+        this.aim(this.clickConnect, this.localToFlow(p.x, p.y));
+        this.requestRender();
+      }
       this.updateHover(event, p);
       return;
     }
@@ -1413,8 +1754,9 @@ export class Engine {
         x = Math.round(x / snap[0]) * snap[0];
         y = Math.round(y / snap[1]) * snap[1];
       }
-      const moveX = x - start.x;
-      const moveY = y - start.y;
+      const move = this.clampDrag(press.drag, x - start.x, y - start.y);
+      const moveX = move.x;
+      const moveY = move.y;
       for (const [id, origin] of press.drag.starts) this.overrides.set(id, { x: origin.x + moveX, y: origin.y + moveY });
       const primary = this.nodeIndex.get(press.drag.primary);
       if (primary !== undefined) this.callbacks.onNodeDrag?.(event, this.liveNode(primary), this.nodesOf(press.drag.starts.keys()));
@@ -1455,21 +1797,79 @@ export class Engine {
         h = Math.max(r.spec.minHeight, r.h - fy);
         y = r.y + (r.h - h);
       }
+      const limit = this.nodeLimit(r.id);
+      if (limit) {
+        // Only the edges being dragged move, so only they are held back; the minimum size still wins.
+        if (r.dirX === 1) w = Math.max(r.spec.minWidth, Math.min(w, limit.x1 - x));
+        if (r.dirX === -1 && x < limit.x0) {
+          x = limit.x0;
+          w = Math.max(r.spec.minWidth, r.x + r.w - x);
+        }
+        if (r.dirY === 1) h = Math.max(r.spec.minHeight, Math.min(h, limit.y1 - y));
+        if (r.dirY === -1 && y < limit.y0) {
+          y = limit.y0;
+          h = Math.max(r.spec.minHeight, r.y + r.h - y);
+        }
+      }
       this.overrides.set(r.id, { x, y, w, h });
       this.requestRender();
     } else if (press.mode === "control" && press.control) {
       this.callbacks.onEdgeControlDrag?.({ ...press.control, phase: "move", dx: dx / zoom, dy: dy / zoom });
-    } else if (press.mode === "connect" && press.connect) {
-      press.connect.to = flow;
-      press.connect.target = this.pickHandle(flow, "target", this.options.connectionRadius);
+    } else if ((press.mode === "connect" || press.mode === "reconnect") && press.connect) {
+      this.aim(press.connect, flow);
       this.requestRender();
     }
+  }
+
+  /** The visible part of the canvas, in flow units. */
+  private visibleBounds(): Bounds {
+    const { x, y, zoom } = this.viewport;
+    return { x0: -x / zoom, y0: -y / zoom, x1: (this.cssWidth - x) / zoom, y1: (this.cssHeight - y) / zoom };
+  }
+
+  /** Where a node may go: the flow's `nodeExtent` narrowed by the node's own `extent`. Null when unlimited. */
+  private nodeLimit(id: string): Bounds | null {
+    const flow = this.options.nodeExtent;
+    const i = this.nodeIndex.get(id);
+    const own = i === undefined ? undefined : (this.nodes[i] as FlowNode).extent;
+    if (!flow && !own) return null;
+    let limit = flow === "viewport" ? this.visibleBounds() : flow ? boundsOfExtent(flow) : UNBOUNDED;
+    if (own) limit = intersect(limit, boundsOfExtent(own));
+    return limit;
+  }
+
+  /**
+   * Holds a drag inside the limits. The flow's `nodeExtent` applies to the box around
+   * every dragged node, so a selection stops as one block and keeps its shape (XY Flow
+   * clamps each node on its own). Nodes' own extents narrow the allowed move further.
+   */
+  private clampDrag(drag: NonNullable<Press["drag"]>, mx: number, my: number): XY {
+    const flow = this.options.nodeExtent;
+    if (flow) {
+      let limit: Bounds;
+      if (flow === "viewport") {
+        // Nodes already partly off screen at the start may stay there, but never go further out.
+        const visible = this.visibleBounds();
+        const b = drag.box;
+        limit = { x0: Math.min(visible.x0, b.x0), y0: Math.min(visible.y0, b.y0), x1: Math.max(visible.x1, b.x1), y1: Math.max(visible.y1, b.y1) };
+      } else {
+        limit = boundsOfExtent(flow);
+      }
+      mx = clampMove(mx, drag.box.x0, drag.box.x1, limit.x0, limit.x1);
+      my = clampMove(my, drag.box.y0, drag.box.y1, limit.y0, limit.y1);
+    }
+    if (drag.own) {
+      mx = drag.own.x0 > drag.own.x1 ? drag.own.x0 : Math.min(drag.own.x1, Math.max(drag.own.x0, mx));
+      my = drag.own.y0 > drag.own.y1 ? drag.own.y0 : Math.min(drag.own.y1, Math.max(drag.own.y0, my));
+    }
+    return { x: mx, y: my };
   }
 
   /** Whether a gesture of this kind should scroll the view near the edge. */
   private autoPans(press: Press): boolean {
     const o = this.options;
-    return (press.mode === "drag" && o.autoPanOnNodeDrag) || (press.mode === "connect" && o.autoPanOnConnect) || (press.mode === "box" && o.autoPanOnSelect);
+    // A drag held inside the visible area must not move that area: the two would chase each other.
+    return (press.mode === "drag" && o.autoPanOnNodeDrag && o.nodeExtent !== "viewport") || ((press.mode === "connect" || press.mode === "reconnect") && o.autoPanOnConnect) || (press.mode === "box" && o.autoPanOnSelect);
   }
 
   /** Pan velocity (CSS px per frame) for a pointer near the canvas edge; zero away from it. */
@@ -1575,11 +1975,50 @@ export class Engine {
       return;
     }
     if (press.mode === "connect" && press.connect) {
-      const { nodeId, handle, target } = press.connect;
-      if (target && !cancelled) {
-        this.callbacks.onConnect?.({ source: nodeId, sourceHandle: handle.id, target: target.nodeId, targetHandle: target.handle.id });
+      this.finishConnect(press.connect, event, !cancelled);
+      return;
+    }
+    if (press.mode === "reconnect" && press.connect && press.reconnect) {
+      const c = press.connect;
+      const { edge, end } = press.reconnect;
+      const made = !cancelled && c.target !== null && c.valid;
+      if (made && c.target) this.callbacks.onReconnect?.(edge, this.connectionOf(c, c.target));
+      const i = this.nodeIndex.get(c.nodeId);
+      const ti = c.target ? this.nodeIndex.get(c.target.nodeId) : undefined;
+      if (i !== undefined) {
+        this.callbacks.onReconnectEnd?.(event, edge, end, {
+          isValid: made,
+          fromNode: this.nodes[i] as FlowNode,
+          fromHandle: c.handle,
+          toNode: ti === undefined ? null : (this.nodes[ti] as FlowNode),
+          toHandle: c.target?.handle ?? null,
+          to: { ...c.to },
+        });
       }
       return;
+    }
+    if (press.mode === "pending" && !cancelled && press.button === 0) {
+      // Click-to-connect: the second click lands on a handle, or the first one starts the wait.
+      const pending = this.clickConnect;
+      if (pending && press.connectEnd) {
+        this.clickConnect = null;
+        pending.to = press.startFlow;
+        pending.target = press.connectEnd;
+        pending.checked = "";
+        const check = this.callbacks.isValidConnection;
+        pending.valid = !check || check(this.connectionOf(pending, pending.target));
+        this.finishConnect(pending, event, true);
+        this.requestRender();
+        return;
+      }
+      if (press.connect && this.options.connectOnClick) {
+        this.cancelClickConnect(event);
+        this.clickConnect = this.startConnect(event, press.connect, press.startFlow);
+        this.requestRender();
+        return;
+      }
+      // A click anywhere else gives up a waiting connection and is otherwise an ordinary click.
+      if (pending) this.cancelClickConnect(event);
     }
     if (press.mode !== "pending" || cancelled || press.button !== 0) return;
 
@@ -1642,11 +2081,13 @@ export class Engine {
       cursor = resize.dirX !== 0 && resize.dirY !== 0 ? (resize.dirX === resize.dirY ? "nwse-resize" : "nesw-resize") : resize.dirX !== 0 ? "ew-resize" : "ns-resize";
     } else if (this.pickControl(flow)) {
       cursor = "grab";
+    } else if (this.pickReconnect(flow)) {
+      cursor = "move";
     } else {
       const hit = this.pick(flow);
       nodeIndex = hit.nodeIndex;
       edge = hit.edge;
-      if (this.options.nodesConnectable && this.pickHandle(flow, "source", HANDLE_HIT)) cursor = "crosshair";
+      if (this.options.nodesConnectable && (this.clickConnect ? this.pickEndHandle(this.clickConnect, flow, HANDLE_HIT) : this.pickStartHandle(flow))) cursor = "crosshair";
       else if (edge) cursor = "pointer";
       else if (nodeIndex >= 0) cursor = this.options.nodesDraggable && (this.nodes[nodeIndex] as FlowNode).draggable !== false && this.onDragHandle(nodeIndex, flow) ? "grab" : "default";
     }
@@ -1739,6 +2180,22 @@ export class Engine {
       if (event.key === " ") this.keys.add("Space");
     }
     if (!this.active || event.defaultPrevented || isEditable(event.target)) return;
+    if (event.key === "Escape" && this.clickConnect) {
+      this.cancelClickConnect(event);
+      return;
+    }
+    if (!event.repeat && this.press === null) {
+      if (isCombo(this.options.redoKeyCode, event)) {
+        event.preventDefault();
+        this.callbacks.onRedo?.();
+        return;
+      }
+      if (isCombo(this.options.undoKeyCode, event)) {
+        event.preventDefault();
+        this.callbacks.onUndo?.();
+        return;
+      }
+    }
     if (isKey(this.options.panActivationKeyCode, event) && event.key === " ") {
       // Keep the page from scrolling while Space is used to pan the canvas.
       event.preventDefault();
@@ -2053,6 +2510,19 @@ export class Engine {
           ? { offset: typeof renderer.offset === "function" ? renderer.offset(edge) : renderer.offset }
           : {}),
       });
+      const pts = geometry.points;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (let i = 0; i < pts.length; i += 2) {
+        const px = pts[i] as number;
+        const py = pts[i + 1] as number;
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+      }
       entry = {
         source, target, sx, sy, tx, ty, edge, version: this.version,
         geometry,
@@ -2060,6 +2530,7 @@ export class Engine {
         controls: null,
         decorationSelected: false,
         markers: this.markersOf(edge, geometry),
+        minX, minY, maxX, maxY,
       };
       this.edgeCache.set(edge.id, entry);
     }
@@ -2178,9 +2649,31 @@ export class Engine {
     }
   }
 
-  private emitEdges(): void {
+  /**
+   * Layer of an edge: -1 below every node (negative `zIndex`), 1 above every node
+   * (positive `zIndex`, or selected with `elevateEdgesOnSelect`), 0 between background
+   * nodes and the rest, where all edges go when no edge has a `zIndex`.
+   */
+  private edgeLayer(edge: FlowEdge): number {
+    const z = edge.zIndex ?? 0;
+    if (z < 0) return -1;
+    if (z > 0 || (this.options.elevateEdgesOnSelect && this.selEdges.has(edge.id))) return 1;
+    return 0;
+  }
+
+  /** Whether edges have to be split into layers this frame. */
+  private layered(): boolean {
+    return this.edgeLayers || (this.options.elevateEdgesOnSelect && this.selEdges.size > 0);
+  }
+
+  /** Draws the visible edges of one layer; `null` draws them all (no layers in use). */
+  private emitEdges(layer: number | null): void {
     const s = this.s;
+    // The edge whose end is being dragged is shown as the connection line instead.
+    const moving = this.press?.mode === "reconnect" ? this.press.reconnect?.edge.id : undefined;
     for (const entry of this.visibleEdges) {
+      if (entry.edge.id === moving) continue;
+      if (layer !== null && this.edgeLayer(entry.edge) !== layer) continue;
       const style = this.edgeStyle(entry.edge);
       const pts = entry.geometry.points;
       this.emitPolyline(pts, style.color, style.width, style.strokeDasharray);
@@ -2321,23 +2814,42 @@ export class Engine {
       }
     }
 
-    const connect = this.press?.mode === "connect" ? this.press.connect : undefined;
+    const mode = this.press?.mode;
+    const connect = mode === "connect" || mode === "reconnect" ? this.press?.connect : this.exporting ? null : this.clickConnect;
     if (connect) {
       const i = this.nodeIndex.get(connect.nodeId);
       if (i !== undefined) {
-        const from = this.endpoint(this.nodes[i] as FlowNode, i, connect.handle.id, "source");
+        const from = this.endpoint(this.nodes[i] as FlowNode, i, connect.handle.id, connect.handle.type);
         let to: XY = connect.to;
         let toSide: Side = OPPOSITE[from.side];
-        if (connect.target) {
+        // Snap to a target only when it may be connected; a rejected one keeps the line on the pointer.
+        if (connect.target && connect.valid) {
           const ti = this.nodeIndex.get(connect.target.nodeId);
           if (ti !== undefined) {
-            const anchor = this.endpoint(this.nodes[ti] as FlowNode, ti, connect.target.handle.id, "target");
+            const anchor = this.endpoint(this.nodes[ti] as FlowNode, ti, connect.target.handle.id, connect.target.handle.type);
             to = anchor;
             toSide = anchor.side;
           }
         }
-        const geometry = smoothStepGeometry({ source: from, sourceSide: from.side, target: to, targetSide: toSide, borderRadius: 5 });
-        this.emitPolyline(geometry.points, CONNECTION_LINE, 1);
+        const style = this.options.connectionLineStyle;
+        const color = connect.target && !connect.valid ? colorOf(style?.invalidStroke, CONNECTION_INVALID) : colorOf(style?.stroke, CONNECTION_LINE);
+        const geometry = edgePathGeometry(this.options.connectionLineType, { source: from, sourceSide: from.side, target: to, targetSide: toSide, borderRadius: 5 });
+        this.emitPolyline(geometry.points, color, style?.strokeWidth ?? 1, style?.strokeDasharray);
+      }
+    }
+
+    // Grips on the movable ends of selected edges.
+    if (this.selEdges.size > 0 && this.selEdges.size <= 64 && this.options.nodesConnectable && !this.exporting && mode !== "reconnect") {
+      const r = RECONNECT_GRIP_PX / zoom;
+      for (const id of this.selEdges) {
+        const entry = this.edgeCache.get(id);
+        if (!entry || !this.visibleEdges.includes(entry)) continue;
+        const edge = entry.edge;
+        const pts = entry.geometry.points;
+        const n = pts.length;
+        const color = this.edgeStyle(edge).color;
+        if (this.reconnectableEnd(edge, "source")) this.emitRect((pts[0] as number) - r, (pts[1] as number) - r, r * 2, r * 2, [1, 1, 1, 1], color, 1.5 / zoom, [r, r, r, r], 0);
+        if (this.reconnectableEnd(edge, "target")) this.emitRect((pts[n - 2] as number) - r, (pts[n - 1] as number) - r, r * 2, r * 2, [1, 1, 1, 1], color, 1.5 / zoom, [r, r, r, r], 0);
       }
     }
 
@@ -2413,14 +2925,18 @@ export class Engine {
 
     this.collectEdges(x0, y0, x1, y1);
 
+    // Without edge layers this is the single edge pass of earlier versions.
+    const layered = this.layered();
+    if (layered) this.emitEdges(-1);
     let k = 0;
     for (; k < sorted.length; k++) {
       const slot = sorted[k] as number;
       if ((orders[slot] as number) >= 0) break;
       this.emitNode(visible[slot] as number);
     }
-    this.emitEdges();
+    this.emitEdges(layered ? 0 : null);
     for (; k < sorted.length; k++) this.emitNode(visible[sorted[k] as number] as number);
+    if (layered) this.emitEdges(1);
     this.emitEdgeDecorations();
     this.emitInteraction();
 
@@ -2439,6 +2955,7 @@ export class Engine {
     this.stats = {
       frameMs: performance.now() - started,
       instances: this.batch.count,
+      drawCalls: this.batch.drawCalls,
       visibleNodes: visible.length,
       visibleEdges: this.visibleEdges.length,
       totalNodes: this.nodes.length,
@@ -2523,6 +3040,8 @@ export class Engine {
       else above += nodeMarkup(i);
     }
     let lines = "";
+    let linesBelow = "";
+    let linesAbove = "";
     let labels = "";
     const savedSelection = this.selEdges;
     this.selEdges = new Set();
@@ -2530,13 +3049,17 @@ export class Engine {
       const entry = this.entryFor(edge);
       if (!entry) continue;
       const style = this.edgeStyle(edge);
-      lines += polylineToSvg(entry.geometry.points, style.color, style.width, style.strokeDasharray);
+      let markup = polylineToSvg(entry.geometry.points, style.color, style.width, style.strokeDasharray);
       for (const m of entry.markers ?? []) {
         const color = m.color ?? style.color;
-        lines += m.closed
+        markup += m.closed
           ? triangleToSvg(m.tipX, m.tipY, m.leftX, m.leftY, m.rightX, m.rightY, color)
           : polylineToSvg(new Float32Array([m.leftX, m.leftY, m.tipX, m.tipY, m.rightX, m.rightY]), color, m.lineWidth ?? style.width);
       }
+      const z = edge.zIndex ?? 0;
+      if (z < 0) linesBelow += markup;
+      else if (z > 0) linesAbove += markup;
+      else lines += markup;
       const renderer = this.edgeRendererOf(edge);
       if (renderer?.decorate || edge.label) {
         const recorder = new Recorder();
@@ -2550,7 +3073,7 @@ export class Engine {
     const background = options.backgroundColor ? `<rect x="${bounds.x - padding}" y="${bounds.y - padding}" width="${width}" height="${height}" fill="${options.backgroundColor}"/>` : "";
     return (
       `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${bounds.x - padding} ${bounds.y - padding} ${width} ${height}">` +
-      background + below + lines + above + labels +
+      background + linesBelow + below + lines + above + linesAbove + labels +
       "</svg>"
     );
   }

@@ -81,6 +81,7 @@
     "examples:build": "pnpm --filter \"./examples/*\" run build",
     "docs:dev": "pnpm --filter thoth-flow-website run dev",
     "docs:build": "pnpm --filter thoth-flow-website run build",
+    "bench": "pnpm run build && pnpm --filter @examples/lab run build && node scripts/bench.mjs",
     "changeset": "changeset",
     "prepublishOnly": "pnpm run check"
   },

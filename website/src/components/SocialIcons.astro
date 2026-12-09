@@ -1,14 +1,19 @@
 ---
 // Starlight's header icons, with text links to the main sections in front of them.
 import Default from '@astrojs/starlight/components/SocialIcons.astro'
+import pkg from '../../../package.json'
 
 const links = [
   { label: 'Docs', href: '/getting-started/introduction/', match: /^\/(getting-started|concepts|frameworks)\// },
   { label: 'API', href: '/reference/api/', match: /^\/reference\// },
   { label: 'Playground', href: '/playground/', match: /^\/playground\// },
+  { label: 'Benchmarks', href: '/benchmarks/', match: /^\/benchmarks\// },
 ]
 const path = Astro.url.pathname
+const changelog = 'https://github.com/AHS12/thoth-flow/blob/main/CHANGELOG.md'
 ---
+
+<a class="version" href={changelog} title={`thoth-flow ${pkg.version}: what changed`}>v{pkg.version}</a>
 
 <nav class="top-nav" aria-label="Main">
   {
@@ -40,5 +45,22 @@ const path = Astro.url.pathname
     .top-nav {
       display: flex;
     }
+  }
+  .version {
+    align-self: center;
+    margin-inline-end: 0.75rem;
+    padding: 0.1rem 0.5rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 999px;
+    color: var(--sl-color-gray-2);
+    font-family: var(--sl-font-mono);
+    font-size: var(--sl-text-xs);
+    line-height: 1.5;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .version:hover {
+    border-color: var(--sl-color-accent);
+    color: var(--sl-color-white);
   }
 </style>

@@ -40,8 +40,12 @@ Coming from React Flow? Your nodes, edges and `applyNodeChanges` handlers carry 
 - **Every framework from one package:** React, Vue, Svelte, a `<thoth-flow>` web component, and plain JavaScript.
 - **Edges:** smooth step, step, straight and bezier paths, arrowheads, and labels, all drawn on the canvas.
 - **Editing built in:** auto-pan near the edge while dragging, Delete key with `onBeforeDelete` to confirm or cancel, configurable modifier keys, trackpad panning, drag handles, partial box selection.
-- **Minimap and controls:** one option each, off by default.
+- **Connections:** `isValidConnection`, click to connect, loose mode, edge reconnection, styled connection line.
+- **Undo and redo:** opt-in with one option; records every content change, stores only what changed.
+- **Limits:** keep nodes inside an area or on screen (`nodeExtent: "viewport"`), keep the view inside an area.
+- **Minimap, controls, panels and node toolbars;** dot, line and cross backgrounds.
 - **PNG and SVG export** of the whole diagram.
+- **Measured in the open:** a [performance lab](https://thoth-flow.ahs12.xyz/benchmarks/) you can run in your browser or with `pnpm bench`.
 
 ## Used by
 

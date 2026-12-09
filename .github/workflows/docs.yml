@@ -10,6 +10,8 @@ on:
       - "website/**"
       - "src/**"
       - "examples/shared/**"
+      # The header shows the version from package.json: redeploy when the version pull request bumps it.
+      - "package.json"
   workflow_dispatch:
 
 concurrency:

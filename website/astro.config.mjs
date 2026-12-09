@@ -54,6 +54,7 @@ export default defineConfig({
       components: {
         Hero: './src/components/Hero.astro',
         SocialIcons: './src/components/SocialIcons.astro',
+        Search: './src/components/Search.astro',
       },
       editLink: { baseUrl: `${repoUrl}/edit/main/website/` },
       head: [
@@ -75,14 +76,14 @@ export default defineConfig({
         },
         {
           label: 'Concepts',
-          items: ['concepts/nodes-and-edges', 'concepts/node-renderers', 'concepts/edges', 'concepts/interaction', 'concepts/minimap', 'concepts/controls', 'concepts/gpu-fallback'],
+          items: ['concepts/nodes-and-edges', 'concepts/node-renderers', 'concepts/edges', 'concepts/connections', 'concepts/interaction', 'concepts/limits', 'concepts/history', 'concepts/overlays', 'concepts/minimap', 'concepts/controls', 'concepts/gpu-fallback'],
         },
         {
           label: 'Frameworks',
           items: ['frameworks/react', 'frameworks/vue', 'frameworks/svelte', 'frameworks/web-component', 'frameworks/custom-wrapper'],
         },
         { label: 'Reference', items: ['reference/api', 'reference/xy-flow-differences'] },
-        { label: 'Playground', items: ['playground'] },
+        { label: 'Playground', items: ['playground', 'benchmarks'] },
       ],
     }),
   ],

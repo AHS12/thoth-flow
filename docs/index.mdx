@@ -66,8 +66,17 @@ import { Card, CardGrid, LinkCard, Steps, Tabs, TabItem } from '@astrojs/starlig
     <Card title="Edges with labels and arrows" icon="random">
       Smooth step, step, straight and bezier paths, arrowheads and text labels, drawn on the GPU with everything else.
     </Card>
-    <Card title="Minimap and controls" icon="seti:image">
-      One option each adds an overview you can click, drag and zoom, and zoom, fit and lock buttons. Off by default.
+    <Card title="Connections that check themselves" icon="random">
+      `isValidConnection`, click to connect, loose mode, and dragging edge ends to other handles, with the same names as XY Flow.
+    </Card>
+    <Card title="Undo and redo, one option" icon="approve-check">
+      `history` records every content change, from the canvas or your own code, and stores only what changed. Off by default.
+    </Card>
+    <Card title="Limits that hold" icon="setting">
+      Keep nodes inside an area or on screen, keep the view inside an area. A dragged selection stops as one block.
+    </Card>
+    <Card title="Minimap, controls, panels, toolbars" icon="seti:image">
+      An overview you can click and drag, zoom and lock buttons, panels pinned to the flow, toolbars that follow nodes, and dot, line or cross backgrounds.
     </Card>
     <Card title="Export built in" icon="document">
       `toPng()` and `toSvg()` export the whole diagram, not just what is on screen, from the same drawing the canvas uses.

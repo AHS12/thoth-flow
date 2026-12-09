@@ -4,6 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./lab": "./src/lab/index.ts",
+    "./lab/report": "./src/lab/report.ts",
     "./demo.css": "./src/demo.css"
   },
   "dependencies": {

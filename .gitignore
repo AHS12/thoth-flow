@@ -9,7 +9,9 @@ dist/
 coverage/
 test-results/
 playwright-report/
+bench-results/
 .svelte-kit/
 
 # Personal release notes, kept local
 RELEASING.md
+examples/lab/dist-*/

@@ -25,7 +25,7 @@ On the [playground](/playground/) you can load 10,000 nodes in four kinds of dia
 - **State helpers:** `applyNodeChanges`, `applyEdgeChanges`, `addEdge`, `reconnectEdge`, `getIncomers`, `getOutgoers`, `getConnectedEdges`, `getNodesBounds`, `getViewportForBounds`.
 - **Props and callbacks:** `onNodesChange`, `onEdgesChange`, `onConnect`, `onNodeClick`, `onNodeDragStop`, `onSelectionChange`, `onBeforeDelete`, `fitView`, `minZoom`, `snapToGrid`, `panOnScroll`, `deleteKeyCode`, `selectionKeyCode` and the rest keep their names.
 - **Instance methods:** `fitView`, `setViewport`, `setCenter`, `fitBounds`, `zoomIn`, `screenToFlowPosition`, `getIntersectingNodes`, `deleteElements`, ...
-- **Built-in pieces:** minimap, controls, edge labels, arrowheads, bezier / smooth step / step / straight edges, auto-pan, the Delete key.
+- **Built-in pieces:** minimap, controls, panels, node toolbars, backgrounds, edge labels, arrowheads, bezier / smooth step / step / straight edges, auto-pan, the Delete key, connection validation, edge reconnection, and undo / redo (opt-in).
 
 ## What changes
 

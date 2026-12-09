@@ -1,0 +1,176 @@
+---
+/**
+ * Starlight's search, plus what search dialogs usually have: suggested pages while
+ * the box is empty, a footer with the keys, and arrow-key navigation of the results
+ * (Pagefind's own UI has none). Everything is added around Starlight's dialog, so
+ * Starlight updates keep working.
+ */
+import Default from '@astrojs/starlight/components/Search.astro'
+
+const suggestions = [
+  { label: 'Quick start', hint: 'Your first flow in a few lines', href: '/getting-started/quick-start/' },
+  { label: 'Coming from React Flow', hint: 'What carries over, what changes', href: '/getting-started/from-react-flow/' },
+  { label: 'Nodes and edges', hint: 'Data, changes, uncontrolled mode', href: '/concepts/nodes-and-edges/' },
+  { label: 'Node renderers', hint: 'Draw your own nodes', href: '/concepts/node-renderers/' },
+  { label: 'Connections', hint: 'Validation, click to connect, reconnecting', href: '/concepts/connections/' },
+  { label: 'Undo and redo', hint: 'Built in, one option', href: '/concepts/history/' },
+  { label: 'API reference', hint: 'Every option, callback and method', href: '/reference/api/' },
+  { label: 'Playground', hint: '10,000 nodes live', href: '/playground/' },
+  { label: 'Benchmarks', hint: 'Measured results, and the lab to rerun them', href: '/benchmarks/' },
+]
+---
+
+<Default {...Astro.props} />
+
+<template id="tf-search-extras">
+  <div class="tf-search-suggest">
+    <p class="tf-search-suggest__title">Suggested</p>
+    <ul>
+      {
+        suggestions.map(({ label, hint, href }) => (
+          <li>
+            <a href={href} class="tf-search-item">
+              <span class="tf-search-item__label">{label}</span>
+              <span class="tf-search-item__hint">{hint}</span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+  <div class="tf-search-keys" aria-hidden="true">
+    <span><kbd>↑</kbd><kbd>↓</kbd> to navigate</span>
+    <span><kbd>↵</kbd> to select</span>
+    <span><kbd>esc</kbd> to close</span>
+  </div>
+</template>
+
+<script>
+  const ACTIVE = 'tf-search-active'
+
+  for (const dialog of document.querySelectorAll<HTMLDialogElement>('site-search dialog')) {
+    const frame = dialog.querySelector<HTMLElement>('.dialog-frame')
+    const template = document.querySelector<HTMLTemplateElement>('#tf-search-extras')
+    if (!frame || !template || frame.querySelector('.tf-search-suggest')) continue
+    frame.append(template.content.cloneNode(true))
+    const suggest = frame.querySelector<HTMLElement>('.tf-search-suggest')!
+
+    const query = () => dialog.querySelector<HTMLInputElement>('.pagefind-ui__search-input')?.value.trim() ?? ''
+    /** What the arrow keys move through: the suggestions while the box is empty, the results otherwise. */
+    const items = (): HTMLAnchorElement[] =>
+      query()
+        ? [...dialog.querySelectorAll<HTMLAnchorElement>('.pagefind-ui__result-link')]
+        : [...suggest.querySelectorAll<HTMLAnchorElement>('a')]
+    let active = -1
+    const mark = (next: number) => {
+      const list = items()
+      for (const a of dialog.querySelectorAll(`.${ACTIVE}`)) a.classList.remove(ACTIVE)
+      active = list.length ? (next + list.length) % list.length : -1
+      const item = list[active]
+      if (!item) return
+      item.classList.add(ACTIVE)
+      item.scrollIntoView({ block: 'nearest' })
+    }
+    const refresh = () => {
+      suggest.hidden = query() !== ''
+      active = -1
+      for (const a of dialog.querySelectorAll(`.${ACTIVE}`)) a.classList.remove(ACTIVE)
+    }
+
+    dialog.addEventListener('input', refresh)
+    // Results arrive after typing; a new set starts with nothing highlighted.
+    new MutationObserver(() => {
+      if (active >= 0 && !items()[active]?.classList.contains(ACTIVE)) active = -1
+    }).observe(dialog, { childList: true, subtree: true })
+    dialog.addEventListener('close', refresh)
+    dialog.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        mark(active + (event.key === 'ArrowDown' ? 1 : -1))
+      } else if (event.key === 'Enter' && active >= 0) {
+        const item = items()[active]
+        if (!item) return
+        event.preventDefault()
+        item.click()
+      }
+    })
+  }
+</script>
+
+<style is:global>
+  site-search .dialog-frame .tf-search-suggest {
+    margin: 0;
+  }
+  .tf-search-suggest__title {
+    margin: 0 0 0.5rem;
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .tf-search-suggest ul {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tf-search-suggest li {
+    margin: 0;
+  }
+  .tf-search-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.75rem;
+    padding: 0.55rem 0.75rem;
+    border-radius: 0.375rem;
+    background: var(--sl-color-black);
+    color: var(--sl-color-white);
+    text-decoration: none;
+  }
+  .tf-search-item:hover,
+  .tf-search-item:focus-visible {
+    outline: 1px solid var(--sl-color-accent);
+  }
+  .tf-search-item__label {
+    font-weight: 600;
+  }
+  .tf-search-item__hint {
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+  }
+  /* The arrow-key selection, on suggestions and on Pagefind's results. */
+  site-search .tf-search-active {
+    outline: 2px solid var(--sl-color-accent);
+    outline-offset: -2px;
+    background: color-mix(in srgb, var(--sl-color-accent) 14%, var(--sl-color-black));
+  }
+  .tf-search-keys {
+    display: none;
+    gap: 1.25rem;
+    margin-top: auto;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--sl-color-gray-5);
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-xs);
+  }
+  .tf-search-keys kbd {
+    display: inline-block;
+    min-width: 1.5em;
+    margin-inline-end: 0.25rem;
+    padding: 0.05rem 0.35rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.25rem;
+    background: var(--sl-color-black);
+    font-family: var(--__sl-font-mono, monospace);
+    text-align: center;
+  }
+  /* Keys only make sense with a keyboard: shown on wider screens, as Starlight shows Ctrl K. */
+  @media (min-width: 50rem) {
+    .tf-search-keys {
+      display: flex;
+    }
+  }
+</style>

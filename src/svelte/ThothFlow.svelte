@@ -19,7 +19,7 @@
     instance?: FlowInstance | null;
   }
 
-  let { class: className = "", style = "", children, instance = $bindable(null), ...options }: Props = $props();
+  let { class: className = "", style = "", children, instance = $bindable(null), viewport = $bindable(), ...options }: Props = $props();
 
   let container: HTMLDivElement;
   let handle = $state.raw<FlowHandle | null>(null);
@@ -41,6 +41,12 @@
     const created = mount(container, {
       ...options,
       ...callbacks,
+      viewport,
+      // Keeps `bind:viewport` current, also when it started out empty; the value coming back is a no-op for the canvas.
+      onViewportChange: (next) => {
+        viewport = next;
+        options.onViewportChange?.(next);
+      },
       // Only consulted when the host passed one: without it a delete never waits.
       onBeforeDelete: (elements) => options.onBeforeDelete?.(elements) ?? true,
       onInit: (mounted) => {
@@ -60,7 +66,8 @@
     // Read every option so the effect re-runs when any of them changes;
     // update() itself skips the ones whose value is the same.
     const next: Partial<FlowOptions> = {};
-    for (const key of FLOW_OPTION_KEYS) (next as Record<string, unknown>)[key] = options[key];
+    for (const key of FLOW_OPTION_KEYS) (next as Record<string, unknown>)[key] = options[key as keyof typeof options];
+    next.viewport = viewport;
     handle?.update(next);
   });
 </script>

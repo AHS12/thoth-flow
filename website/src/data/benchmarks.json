@@ -1,0 +1,2652 @@
+{
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+    "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 Ti (0x00002D04) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "devicePixelRatio": 1.2000000476837158,
+    "canvas": {
+      "width": 1280,
+      "height": 720
+    },
+    "cores": 16,
+    "throttled": false,
+    "date": "2026-12-09T15:06:25.559Z",
+    "library": "0.3.3",
+    "commit": "ac81d47+changes"
+  },
+  "frames": 120,
+  "results": [
+    {
+      "id": "simple-1K-webgl2",
+      "label": "Simple nodes, 1,000",
+      "group": "simple",
+      "size": 1000,
+      "renderer": "webgl2",
+      "rendererUsed": "webgl2",
+      "nodes": 1000,
+      "edges": 975,
+      "mountMs": 39.9,
+      "initialRenderMs": 80.8,
+      "updateMs": 0.6,
+      "updateFrameMs": 1,
+      "memory": {
+        "beforeMB": 1.9,
+        "afterMB": 7.5,
+        "deltaMB": 5.6
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 0.5,
+            "p95": 0.9,
+            "p99": 1.1,
+            "max": 1.6
+          },
+          "engineCpuPercent": 9.2,
+          "instances": 4900,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 13.1
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 0.7,
+            "p95": 0.9,
+            "p99": 0.9,
+            "max": 0.9
+          },
+          "engineCpuPercent": 10.1,
+          "instances": 4650,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 17.4
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 150,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 12.1,
+            "max": 72.7
+          },
+          "engineMs": {
+            "p50": 0.7,
+            "p95": 2.5,
+            "p99": 7,
+            "max": 78
+          },
+          "engineCpuPercent": 24.8,
+          "instances": 4400,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 30.9
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 0.3,
+            "p95": 2.5,
+            "p99": 3.4,
+            "max": 10.3
+          },
+          "engineCpuPercent": 9.5,
+          "instances": 336,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 14.1
+        }
+      }
+    },
+    {
+      "id": "simple-5K-webgl2",
+      "label": "Simple nodes, 5,000",
+      "group": "simple",
+      "size": 5000,
+      "renderer": "webgl2",
+      "rendererUsed": "webgl2",
+      "nodes": 5000,
+      "edges": 4944,
+      "mountMs": 9,
+      "initialRenderMs": 29.8,
+      "updateMs": 1,
+      "updateFrameMs": 3.1,
+      "memory": {
+        "beforeMB": 8.1,
+        "afterMB": 17.3,
+        "deltaMB": 9.3
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 1.7,
+            "p95": 2.2,
+            "p99": 2.5,
+            "max": 3
+          },
+          "engineCpuPercent": 29.1,
+          "instances": 19832,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 32.2
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 1.7,
+            "p95": 2.1,
+            "p99": 2.5,
+            "max": 2.5
+          },
+          "engineCpuPercent": 28.7,
+          "instances": 18936,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 33
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 1.5,
+            "p95": 2.2,
+            "p99": 2.3,
+            "max": 2.3
+          },
+          "engineCpuPercent": 24.1,
+          "instances": 18056,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 28.5
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 163.6,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 12.1
+          },
+          "engineMs": {
+            "p50": 0.3,
+            "p95": 2.5,
+            "p99": 6.3,
+            "max": 11.9
+          },
+          "engineCpuPercent": 10,
+          "instances": 336,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 13.3
+        }
+      }
+    },
+    {
+      "id": "simple-10K-webgl2",
+      "label": "Simple nodes, 10,000",
+      "group": "simple",
+      "size": 10000,
+      "renderer": "webgl2",
+      "rendererUsed": "webgl2",
+      "nodes": 10000,
+      "edges": 9921,
+      "mountMs": 11.3,
+      "initialRenderMs": 31.5,
+      "updateMs": 1.3,
+      "updateFrameMs": 4.7,
+      "memory": {
+        "beforeMB": 15.1,
+        "afterMB": 24.3,
+        "deltaMB": 9.2
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 3.6,
+            "p95": 4.5,
+            "p99": 5.1,
+            "max": 5.1
+          },
+          "engineCpuPercent": 60.2,
+          "instances": 29842,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 63.8
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 3.4,
+            "p95": 4.2,
+            "p99": 4.3,
+            "max": 4.6
+          },
+          "engineCpuPercent": 56.7,
+          "instances": 28420,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 61.4
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 2.4,
+            "p95": 3.7,
+            "p99": 4,
+            "max": 4
+          },
+          "engineCpuPercent": 39.8,
+          "instances": 27016,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 43.4
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 6.4
+          },
+          "engineMs": {
+            "p50": 0.6,
+            "p95": 2.5,
+            "p99": 3.5,
+            "max": 10.9
+          },
+          "engineCpuPercent": 14.5,
+          "instances": 336,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 18.3
+        }
+      }
+    },
+    {
+      "id": "simple-20K-webgl2",
+      "label": "Simple nodes, 20,000",
+      "group": "simple",
+      "size": 20000,
+      "renderer": "webgl2",
+      "rendererUsed": "webgl2",
+      "nodes": 20000,
+      "edges": 19888,
+      "mountMs": 14.4,
+      "initialRenderMs": 33.9,
+      "updateMs": 2.8,
+      "updateFrameMs": 11.5,
+      "memory": {
+        "beforeMB": 29.7,
+        "afterMB": 47.4,
+        "deltaMB": 17.7
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 115.1,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 12.2,
+            "p99": 12.2,
+            "max": 12.3
+          },
+          "engineMs": {
+            "p50": 8.3,
+            "p95": 9.9,
+            "p99": 10,
+            "max": 10.3
+          },
+          "engineCpuPercent": 97.4,
+          "instances": 59776,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 99.8
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 120,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 12.2,
+            "p99": 12.3,
+            "max": 18.1
+          },
+          "engineMs": {
+            "p50": 7.9,
+            "p95": 9.9,
+            "p99": 11.7,
+            "max": 13.5
+          },
+          "engineCpuPercent": 96.1,
+          "instances": 56752,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 99.7
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 144.5,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 12.2,
+            "p99": 12.2,
+            "max": 18.2
+          },
+          "engineMs": {
+            "p50": 5.4,
+            "p95": 9.9,
+            "p99": 13.7,
+            "max": 13.8
+          },
+          "engineCpuPercent": 84.4,
+          "instances": 53755,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 88.7
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 1,
+            "p95": 2.8,
+            "p99": 3.4,
+            "max": 3.9
+          },
+          "engineCpuPercent": 19.4,
+          "instances": 336,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 24.4
+        }
+      }
+    },
+    {
+      "id": "simple-1K-canvas2d",
+      "label": "Simple nodes, 1,000",
+      "group": "simple",
+      "size": 1000,
+      "renderer": "canvas2d",
+      "rendererUsed": "canvas2d",
+      "nodes": 1000,
+      "edges": 975,
+      "mountMs": 0.9,
+      "initialRenderMs": 17,
+      "updateMs": 0.1,
+      "updateFrameMs": 1.9,
+      "memory": {
+        "beforeMB": 47.7,
+        "afterMB": 8.4,
+        "deltaMB": -39.3
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 2.1,
+            "p95": 2.6,
+            "p99": 2.9,
+            "max": 3.3
+          },
+          "engineCpuPercent": 35,
+          "instances": 4900,
+          "drawCalls": 4900,
+          "mainThreadCpuPercent": 40.4
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 1.7,
+            "p95": 2,
+            "p99": 2.1,
+            "max": 2.1
+          },
+          "engineCpuPercent": 28.4,
+          "instances": 4650,
+          "drawCalls": 4650,
+          "mainThreadCpuPercent": 33.4
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 108.2,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 18.2,
+            "p99": 18.3,
+            "max": 36.3
+          },
+          "engineMs": {
+            "p50": 2.1,
+            "p95": 4.4,
+            "p99": 4.7,
+            "max": 15.6
+          },
+          "engineCpuPercent": 29,
+          "instances": 4400,
+          "drawCalls": 4400,
+          "mainThreadCpuPercent": 32.6
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 0.8,
+            "p95": 1.2,
+            "p99": 1.6,
+            "max": 1.7
+          },
+          "engineCpuPercent": 13.1,
+          "instances": 336,
+          "drawCalls": 336,
+          "mainThreadCpuPercent": 17.5
+        }
+      }
+    },
+    {
+      "id": "simple-5K-canvas2d",
+      "label": "Simple nodes, 5,000",
+      "group": "simple",
+      "size": 5000,
+      "renderer": "canvas2d",
+      "rendererUsed": "canvas2d",
+      "nodes": 5000,
+      "edges": 4944,
+      "mountMs": 2.2,
+      "initialRenderMs": 18.5,
+      "updateMs": 0.7,
+      "updateFrameMs": 8.6,
+      "memory": {
+        "beforeMB": 9.9,
+        "afterMB": 15.1,
+        "deltaMB": 5.2
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 113.8,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 12.2,
+            "p99": 12.2,
+            "max": 12.2
+          },
+          "engineMs": {
+            "p50": 7.9,
+            "p95": 8.9,
+            "p99": 10.6,
+            "max": 11.4
+          },
+          "engineCpuPercent": 90.5,
+          "instances": 19832,
+          "drawCalls": 19832,
+          "mainThreadCpuPercent": 99.7
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 123,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 12.2,
+            "p99": 12.3,
+            "max": 12.3
+          },
+          "engineMs": {
+            "p50": 7.3,
+            "p95": 8.3,
+            "p99": 8.6,
+            "max": 8.9
+          },
+          "engineCpuPercent": 89.7,
+          "instances": 18936,
+          "drawCalls": 18936,
+          "mainThreadCpuPercent": 99.7
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 152.3,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 12.1,
+            "p99": 12.1,
+            "max": 12.2
+          },
+          "engineMs": {
+            "p50": 4.8,
+            "p95": 7.9,
+            "p99": 8.7,
+            "max": 8.9
+          },
+          "engineCpuPercent": 79.1,
+          "instances": 18056,
+          "drawCalls": 18056,
+          "mainThreadCpuPercent": 87.5
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 0.9,
+            "p95": 1.2,
+            "p99": 1.5,
+            "max": 1.5
+          },
+          "engineCpuPercent": 15.2,
+          "instances": 336,
+          "drawCalls": 336,
+          "mainThreadCpuPercent": 19.3
+        }
+      }
+    },
+    {
+      "id": "simple-10K-canvas2d",
+      "label": "Simple nodes, 10,000",
+      "group": "simple",
+      "size": 10000,
+      "renderer": "canvas2d",
+      "rendererUsed": "canvas2d",
+      "nodes": 10000,
+      "edges": 9921,
+      "mountMs": 3.8,
+      "initialRenderMs": 21.7,
+      "updateMs": 1.7,
+      "updateFrameMs": 15.8,
+      "memory": {
+        "beforeMB": 7.9,
+        "afterMB": 27.7,
+        "deltaMB": 19.8
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 61.3,
+          "frameIntervalMs": {
+            "p50": 18.1,
+            "p95": 18.3,
+            "p99": 18.3,
+            "max": 18.3
+          },
+          "engineMs": {
+            "p50": 14.4,
+            "p95": 16,
+            "p99": 16.5,
+            "max": 17.1
+          },
+          "engineCpuPercent": 88.8,
+          "instances": 29842,
+          "drawCalls": 29842,
+          "mainThreadCpuPercent": 99.7
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 61.5,
+          "frameIntervalMs": {
+            "p50": 18.1,
+            "p95": 18.3,
+            "p99": 24.3,
+            "max": 24.3
+          },
+          "engineMs": {
+            "p50": 14.2,
+            "p95": 17.3,
+            "p99": 19.2,
+            "max": 20.7
+          },
+          "engineCpuPercent": 88.6,
+          "instances": 28420,
+          "drawCalls": 28420,
+          "mainThreadCpuPercent": 99.8
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 82.9,
+          "frameIntervalMs": {
+            "p50": 12.1,
+            "p95": 18.3,
+            "p99": 24.2,
+            "max": 24.3
+          },
+          "engineMs": {
+            "p50": 10.1,
+            "p95": 16.3,
+            "p99": 19.1,
+            "max": 19.4
+          },
+          "engineCpuPercent": 88.3,
+          "instances": 27016,
+          "drawCalls": 27016,
+          "mainThreadCpuPercent": 99.3
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 1.1,
+            "p95": 1.5,
+            "p99": 2.2,
+            "max": 2.9
+          },
+          "engineCpuPercent": 18.6,
+          "instances": 336,
+          "drawCalls": 336,
+          "mainThreadCpuPercent": 22.3
+        }
+      }
+    },
+    {
+      "id": "simple-20K-canvas2d",
+      "label": "Simple nodes, 20,000",
+      "group": "simple",
+      "size": 20000,
+      "renderer": "canvas2d",
+      "rendererUsed": "canvas2d",
+      "nodes": 20000,
+      "edges": 19888,
+      "mountMs": 8.4,
+      "initialRenderMs": 26.9,
+      "updateMs": 3.7,
+      "updateFrameMs": 41,
+      "memory": {
+        "beforeMB": 33,
+        "afterMB": 58.3,
+        "deltaMB": 25.3
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 27.2,
+          "frameIntervalMs": {
+            "p50": 36.4,
+            "p95": 42.5,
+            "p99": 48.6,
+            "max": 54.5
+          },
+          "engineMs": {
+            "p50": 32,
+            "p95": 39.6,
+            "p99": 42.2,
+            "max": 51
+          },
+          "engineCpuPercent": 89.5,
+          "instances": 59776,
+          "drawCalls": 59776,
+          "mainThreadCpuPercent": 99.9
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 29.2,
+          "frameIntervalMs": {
+            "p50": 36.3,
+            "p95": 42.4,
+            "p99": 42.5,
+            "max": 42.6
+          },
+          "engineMs": {
+            "p50": 30,
+            "p95": 38.7,
+            "p99": 40.7,
+            "max": 40.8
+          },
+          "engineCpuPercent": 89.2,
+          "instances": 56752,
+          "drawCalls": 56752,
+          "mainThreadCpuPercent": 99.9
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 40.2,
+          "frameIntervalMs": {
+            "p50": 24.3,
+            "p95": 42.3,
+            "p99": 42.6,
+            "max": 48.6
+          },
+          "engineMs": {
+            "p50": 20.3,
+            "p95": 34.6,
+            "p99": 37.7,
+            "max": 44.7
+          },
+          "engineCpuPercent": 89.4,
+          "instances": 53755,
+          "drawCalls": 53755,
+          "mainThreadCpuPercent": 99.9
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 162.3,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 12,
+            "max": 12
+          },
+          "engineMs": {
+            "p50": 1.7,
+            "p95": 2.1,
+            "p99": 2.8,
+            "max": 3.5
+          },
+          "engineCpuPercent": 27.4,
+          "instances": 336,
+          "drawCalls": 336,
+          "mainThreadCpuPercent": 31.2
+        }
+      }
+    },
+    {
+      "id": "rich-500-webgl2",
+      "label": "Database tables, 500",
+      "group": "rich",
+      "size": 500,
+      "renderer": "webgl2",
+      "rendererUsed": "webgl2",
+      "nodes": 500,
+      "edges": 714,
+      "mountMs": 6.7,
+      "initialRenderMs": 31.4,
+      "updateMs": 0.2,
+      "updateFrameMs": 1.5,
+      "memory": {
+        "beforeMB": 35,
+        "afterMB": 7.9,
+        "deltaMB": -27.1
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 1,
+            "p95": 1.5,
+            "p99": 1.6,
+            "max": 1.8
+          },
+          "engineCpuPercent": 17.4,
+          "instances": 13202,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 20.7
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 0.9,
+            "p95": 1.1,
+            "p99": 1.2,
+            "max": 1.3
+          },
+          "engineCpuPercent": 15,
+          "instances": 11188,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 19.4
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 162.3,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 18.1
+          },
+          "engineMs": {
+            "p50": 0.8,
+            "p95": 1.1,
+            "p99": 4.3,
+            "max": 18.9
+          },
+          "engineCpuPercent": 16.4,
+          "instances": 12723,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 20.1
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 0.2,
+            "p95": 1.5,
+            "p99": 2.8,
+            "max": 2.9
+          },
+          "engineCpuPercent": 5.5,
+          "instances": 397,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 9.1
+        }
+      }
+    },
+    {
+      "id": "rich-1K-webgl2",
+      "label": "Database tables, 1,000",
+      "group": "rich",
+      "size": 1000,
+      "renderer": "webgl2",
+      "rendererUsed": "webgl2",
+      "nodes": 1000,
+      "edges": 1453,
+      "mountMs": 6.1,
+      "initialRenderMs": 23,
+      "updateMs": 0.1,
+      "updateFrameMs": 2.6,
+      "memory": {
+        "beforeMB": 8.4,
+        "afterMB": 28.9,
+        "deltaMB": 20.5
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 1.5,
+            "p95": 2.2,
+            "p99": 2.2,
+            "max": 2.2
+          },
+          "engineCpuPercent": 26.8,
+          "instances": 17679,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 29.6
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 1.2,
+            "p95": 1.5,
+            "p99": 1.6,
+            "max": 2.2
+          },
+          "engineCpuPercent": 20.4,
+          "instances": 14921,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 23.8
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 1,
+            "p95": 1.8,
+            "p99": 2,
+            "max": 3
+          },
+          "engineCpuPercent": 17.7,
+          "instances": 20192,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 21.6
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 0.3,
+            "p95": 1.7,
+            "p99": 2.3,
+            "max": 9.4
+          },
+          "engineCpuPercent": 8.2,
+          "instances": 439,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 12.4
+        }
+      }
+    },
+    {
+      "id": "rich-5K-webgl2",
+      "label": "Database tables, 5,000",
+      "group": "rich",
+      "size": 5000,
+      "renderer": "webgl2",
+      "rendererUsed": "webgl2",
+      "nodes": 5000,
+      "edges": 7416,
+      "mountMs": 8.7,
+      "initialRenderMs": 26.7,
+      "updateMs": 0.8,
+      "updateFrameMs": 5.5,
+      "memory": {
+        "beforeMB": 31.3,
+        "afterMB": 18,
+        "deltaMB": -13.4
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 3.5,
+            "p95": 4.3,
+            "p99": 4.7,
+            "max": 5.1
+          },
+          "engineCpuPercent": 59.1,
+          "instances": 31590,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 62.2
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 3.7,
+            "p95": 4.3,
+            "p99": 4.8,
+            "max": 4.8
+          },
+          "engineCpuPercent": 60.9,
+          "instances": 26915,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 65.8
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 2.7,
+            "p95": 4.4,
+            "p99": 5.8,
+            "max": 6.6
+          },
+          "engineCpuPercent": 48,
+          "instances": 28282,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 52.5
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.1,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 0.6,
+            "p95": 1.7,
+            "p99": 2.8,
+            "max": 10.3
+          },
+          "engineCpuPercent": 12.5,
+          "instances": 453,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 15.7
+        }
+      }
+    },
+    {
+      "id": "rich-500-canvas2d",
+      "label": "Database tables, 500",
+      "group": "rich",
+      "size": 500,
+      "renderer": "canvas2d",
+      "rendererUsed": "canvas2d",
+      "nodes": 500,
+      "edges": 714,
+      "mountMs": 0.7,
+      "initialRenderMs": 19.1,
+      "updateMs": 0.2,
+      "updateFrameMs": 13.5,
+      "memory": {
+        "beforeMB": 18.3,
+        "afterMB": 39.4,
+        "deltaMB": 21.1
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 63.7,
+          "frameIntervalMs": {
+            "p50": 12.2,
+            "p95": 24.3,
+            "p99": 30.3,
+            "max": 30.4
+          },
+          "engineMs": {
+            "p50": 11.4,
+            "p95": 19.8,
+            "p99": 21.9,
+            "max": 22.7
+          },
+          "engineCpuPercent": 80.4,
+          "instances": 13202,
+          "drawCalls": 13202,
+          "mainThreadCpuPercent": 98.9
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 79.8,
+          "frameIntervalMs": {
+            "p50": 12.1,
+            "p95": 18.2,
+            "p99": 18.3,
+            "max": 18.3
+          },
+          "engineMs": {
+            "p50": 9.5,
+            "p95": 12.7,
+            "p99": 14.4,
+            "max": 14.8
+          },
+          "engineCpuPercent": 78.5,
+          "instances": 11188,
+          "drawCalls": 11188,
+          "mainThreadCpuPercent": 99.8
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 57.4,
+          "frameIntervalMs": {
+            "p50": 12.2,
+            "p95": 36.3,
+            "p99": 42.3,
+            "max": 48.6
+          },
+          "engineMs": {
+            "p50": 7.2,
+            "p95": 12.1,
+            "p99": 13.2,
+            "max": 16.3
+          },
+          "engineCpuPercent": 45,
+          "instances": 12723,
+          "drawCalls": 12723,
+          "mainThreadCpuPercent": 54.2
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 1.5,
+            "p95": 2.2,
+            "p99": 2.6,
+            "max": 2.9
+          },
+          "engineCpuPercent": 25.4,
+          "instances": 397,
+          "drawCalls": 397,
+          "mainThreadCpuPercent": 31.4
+        }
+      }
+    },
+    {
+      "id": "rich-1K-canvas2d",
+      "label": "Database tables, 1,000",
+      "group": "rich",
+      "size": 1000,
+      "renderer": "canvas2d",
+      "rendererUsed": "canvas2d",
+      "nodes": 1000,
+      "edges": 1453,
+      "mountMs": 1.3,
+      "initialRenderMs": 28,
+      "updateMs": 0.2,
+      "updateFrameMs": 11.8,
+      "memory": {
+        "beforeMB": 8.4,
+        "afterMB": 28.5,
+        "deltaMB": 20.1
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 71.7,
+          "frameIntervalMs": {
+            "p50": 12.1,
+            "p95": 24.2,
+            "p99": 24.3,
+            "max": 24.3
+          },
+          "engineMs": {
+            "p50": 10.5,
+            "p95": 18.4,
+            "p99": 19.1,
+            "max": 19.3
+          },
+          "engineCpuPercent": 80.5,
+          "instances": 17679,
+          "drawCalls": 17679,
+          "mainThreadCpuPercent": 99.8
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 78.3,
+          "frameIntervalMs": {
+            "p50": 12.1,
+            "p95": 18.2,
+            "p99": 18.3,
+            "max": 18.3
+          },
+          "engineMs": {
+            "p50": 9.7,
+            "p95": 13,
+            "p99": 15.7,
+            "max": 16.1
+          },
+          "engineCpuPercent": 78.7,
+          "instances": 14921,
+          "drawCalls": 14921,
+          "mainThreadCpuPercent": 99.9
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 88,
+          "frameIntervalMs": {
+            "p50": 12.1,
+            "p95": 18.3,
+            "p99": 18.3,
+            "max": 24.3
+          },
+          "engineMs": {
+            "p50": 8.2,
+            "p95": 15.2,
+            "p99": 16.5,
+            "max": 17.4
+          },
+          "engineCpuPercent": 79.6,
+          "instances": 20192,
+          "drawCalls": 20192,
+          "mainThreadCpuPercent": 99.3
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 1.3,
+            "p95": 1.9,
+            "p99": 2.1,
+            "max": 2.5
+          },
+          "engineCpuPercent": 22.2,
+          "instances": 439,
+          "drawCalls": 439,
+          "mainThreadCpuPercent": 27.1
+        }
+      }
+    },
+    {
+      "id": "rich-5K-canvas2d",
+      "label": "Database tables, 5,000",
+      "group": "rich",
+      "size": 5000,
+      "renderer": "canvas2d",
+      "rendererUsed": "canvas2d",
+      "nodes": 5000,
+      "edges": 7416,
+      "mountMs": 3.2,
+      "initialRenderMs": 21.7,
+      "updateMs": 0.8,
+      "updateFrameMs": 16.7,
+      "memory": {
+        "beforeMB": 30.8,
+        "afterMB": 21.7,
+        "deltaMB": -9.1
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 60.6,
+          "frameIntervalMs": {
+            "p50": 18.2,
+            "p95": 18.3,
+            "p99": 24.2,
+            "max": 24.3
+          },
+          "engineMs": {
+            "p50": 14.1,
+            "p95": 17.5,
+            "p99": 21.9,
+            "max": 24.5
+          },
+          "engineCpuPercent": 88.6,
+          "instances": 31590,
+          "drawCalls": 31590,
+          "mainThreadCpuPercent": 99.9
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 72.3,
+          "frameIntervalMs": {
+            "p50": 12.1,
+            "p95": 18.2,
+            "p99": 18.3,
+            "max": 18.3
+          },
+          "engineMs": {
+            "p50": 12.2,
+            "p95": 13.7,
+            "p99": 17.2,
+            "max": 17.7
+          },
+          "engineCpuPercent": 89.1,
+          "instances": 26915,
+          "drawCalls": 26915,
+          "mainThreadCpuPercent": 99.9
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 61.3,
+          "frameIntervalMs": {
+            "p50": 18.1,
+            "p95": 24.2,
+            "p99": 24.3,
+            "max": 24.3
+          },
+          "engineMs": {
+            "p50": 14,
+            "p95": 17.6,
+            "p99": 18.6,
+            "max": 22.1
+          },
+          "engineCpuPercent": 84.5,
+          "instances": 28282,
+          "drawCalls": 28282,
+          "mainThreadCpuPercent": 99.8
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 1.5,
+            "p95": 2,
+            "p99": 2.1,
+            "max": 2.5
+          },
+          "engineCpuPercent": 24.5,
+          "instances": 453,
+          "drawCalls": 453,
+          "mainThreadCpuPercent": 28.2
+        }
+      }
+    },
+    {
+      "id": "edges-10K-webgl2",
+      "label": "Edge-heavy, 10,000 edges",
+      "group": "edges",
+      "size": 10000,
+      "renderer": "webgl2",
+      "rendererUsed": "webgl2",
+      "nodes": 1000,
+      "edges": 10000,
+      "mountMs": 8.1,
+      "initialRenderMs": 27.9,
+      "updateMs": 0.1,
+      "updateFrameMs": 9.1,
+      "memory": {
+        "beforeMB": 23.5,
+        "afterMB": 44,
+        "deltaMB": 20.5
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 162.3,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 12.1,
+            "max": 12.2
+          },
+          "engineMs": {
+            "p50": 5.7,
+            "p95": 6.9,
+            "p99": 8,
+            "max": 9.6
+          },
+          "engineCpuPercent": 94,
+          "instances": 70891,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 97.3
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 161,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 12.1,
+            "max": 12.2
+          },
+          "engineMs": {
+            "p50": 5.5,
+            "p95": 7.5,
+            "p99": 8.1,
+            "max": 8.7
+          },
+          "engineCpuPercent": 89.5,
+          "instances": 67010,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 94.6
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 157.1,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 42.3
+          },
+          "engineMs": {
+            "p50": 4.4,
+            "p95": 5.7,
+            "p99": 6.3,
+            "max": 44
+          },
+          "engineCpuPercent": 75,
+          "instances": 63135,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 79.7
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 1.9,
+            "p95": 4,
+            "p99": 4.7,
+            "max": 9.6
+          },
+          "engineCpuPercent": 34.7,
+          "instances": 12157,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 39.2
+        }
+      }
+    },
+    {
+      "id": "edges-50K-webgl2",
+      "label": "Edge-heavy, 50,000 edges",
+      "group": "edges",
+      "size": 50000,
+      "renderer": "webgl2",
+      "rendererUsed": "webgl2",
+      "nodes": 5000,
+      "edges": 50000,
+      "mountMs": 12.2,
+      "initialRenderMs": 35.8,
+      "updateMs": 0.6,
+      "updateFrameMs": 43.2,
+      "memory": {
+        "beforeMB": 30.9,
+        "afterMB": 94,
+        "deltaMB": 63.2
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 41.2,
+          "frameIntervalMs": {
+            "p50": 24.2,
+            "p95": 30.3,
+            "p99": 30.4,
+            "max": 36.5
+          },
+          "engineMs": {
+            "p50": 23.5,
+            "p95": 29.4,
+            "p99": 31.3,
+            "max": 35.9
+          },
+          "engineCpuPercent": 99.1,
+          "instances": 227837,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 99.9
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 41.3,
+          "frameIntervalMs": {
+            "p50": 24.2,
+            "p95": 30.3,
+            "p99": 30.4,
+            "max": 36.5
+          },
+          "engineMs": {
+            "p50": 23.4,
+            "p95": 28.4,
+            "p99": 30.1,
+            "max": 32.1
+          },
+          "engineCpuPercent": 98.4,
+          "instances": 217542,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 99.8
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 53.4,
+          "frameIntervalMs": {
+            "p50": 18.2,
+            "p95": 24.3,
+            "p99": 30.2,
+            "max": 30.4
+          },
+          "engineMs": {
+            "p50": 17.5,
+            "p95": 24.9,
+            "p99": 25.6,
+            "max": 29.4
+          },
+          "engineCpuPercent": 98.2,
+          "instances": 207578,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 99.9
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 163.6,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 12.1
+          },
+          "engineMs": {
+            "p50": 3.7,
+            "p95": 5.7,
+            "p99": 6.5,
+            "max": 14.7
+          },
+          "engineCpuPercent": 63.7,
+          "instances": 12392,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 66.9
+        }
+      }
+    },
+    {
+      "id": "edges-100K-webgl2",
+      "label": "Edge-heavy, 100,000 edges",
+      "group": "edges",
+      "size": 100000,
+      "renderer": "webgl2",
+      "rendererUsed": "webgl2",
+      "nodes": 10000,
+      "edges": 100000,
+      "mountMs": 21.2,
+      "initialRenderMs": 52.8,
+      "updateMs": 2.3,
+      "updateFrameMs": 96.9,
+      "memory": {
+        "beforeMB": 89.6,
+        "afterMB": 197.7,
+        "deltaMB": 108.1
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 22.8,
+          "frameIntervalMs": {
+            "p50": 42.4,
+            "p95": 48.6,
+            "p99": 54.5,
+            "max": 60.6
+          },
+          "engineMs": {
+            "p50": 43.5,
+            "p95": 47,
+            "p99": 48.1,
+            "max": 50.2
+          },
+          "engineCpuPercent": 99.3,
+          "instances": 368850,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 99.7
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 23.2,
+          "frameIntervalMs": {
+            "p50": 42.4,
+            "p95": 48.6,
+            "p99": 54.7,
+            "max": 60.6
+          },
+          "engineMs": {
+            "p50": 42.1,
+            "p95": 47.6,
+            "p99": 54.2,
+            "max": 57.1
+          },
+          "engineCpuPercent": 99.1,
+          "instances": 351329,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 100
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 27.5,
+          "frameIntervalMs": {
+            "p50": 36.4,
+            "p95": 48.6,
+            "p99": 48.7,
+            "max": 54.7
+          },
+          "engineMs": {
+            "p50": 36,
+            "p95": 47.6,
+            "p99": 49.2,
+            "max": 53.9
+          },
+          "engineCpuPercent": 99,
+          "instances": 377981,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 100
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 138.5,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 12.2,
+            "p99": 12.2,
+            "max": 18.1
+          },
+          "engineMs": {
+            "p50": 6.3,
+            "p95": 9.5,
+            "p99": 10.8,
+            "max": 18.6
+          },
+          "engineCpuPercent": 95.1,
+          "instances": 11583,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 99.6
+        }
+      }
+    },
+    {
+      "id": "edges-10K-canvas2d",
+      "label": "Edge-heavy, 10,000 edges",
+      "group": "edges",
+      "size": 10000,
+      "renderer": "canvas2d",
+      "rendererUsed": "canvas2d",
+      "nodes": 1000,
+      "edges": 10000,
+      "mountMs": 2.2,
+      "initialRenderMs": 25,
+      "updateMs": 0.1,
+      "updateFrameMs": 20.4,
+      "memory": {
+        "beforeMB": 200,
+        "afterMB": 204.5,
+        "deltaMB": 4.5
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 65.6,
+          "frameIntervalMs": {
+            "p50": 18.1,
+            "p95": 18.2,
+            "p99": 24.2,
+            "max": 24.3
+          },
+          "engineMs": {
+            "p50": 14.3,
+            "p95": 19.2,
+            "p99": 21,
+            "max": 21.9
+          },
+          "engineCpuPercent": 96.5,
+          "instances": 70891,
+          "drawCalls": 70891,
+          "mainThreadCpuPercent": 99.7
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 66.7,
+          "frameIntervalMs": {
+            "p50": 12.2,
+            "p95": 18.3,
+            "p99": 24.2,
+            "max": 24.3
+          },
+          "engineMs": {
+            "p50": 13.7,
+            "p95": 20.1,
+            "p99": 22.1,
+            "max": 22.5
+          },
+          "engineCpuPercent": 95.4,
+          "instances": 67010,
+          "drawCalls": 67010,
+          "mainThreadCpuPercent": 99.8
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 60.9,
+          "frameIntervalMs": {
+            "p50": 18.1,
+            "p95": 24.3,
+            "p99": 30.3,
+            "max": 48.5
+          },
+          "engineMs": {
+            "p50": 13.7,
+            "p95": 18,
+            "p99": 19.6,
+            "max": 27.7
+          },
+          "engineCpuPercent": 85.4,
+          "instances": 63135,
+          "drawCalls": 63135,
+          "mainThreadCpuPercent": 89
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 165.1,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 3.7,
+            "p95": 4.5,
+            "p99": 5.2,
+            "max": 5.9
+          },
+          "engineCpuPercent": 61.4,
+          "instances": 12157,
+          "drawCalls": 12157,
+          "mainThreadCpuPercent": 66.8
+        }
+      }
+    },
+    {
+      "id": "edges-50K-canvas2d",
+      "label": "Edge-heavy, 50,000 edges",
+      "group": "edges",
+      "size": 50000,
+      "renderer": "canvas2d",
+      "rendererUsed": "canvas2d",
+      "nodes": 5000,
+      "edges": 50000,
+      "mountMs": 10.2,
+      "initialRenderMs": 56.8,
+      "updateMs": 0.7,
+      "updateFrameMs": 85.1,
+      "memory": {
+        "beforeMB": 212.3,
+        "afterMB": 157.6,
+        "deltaMB": -54.7
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 5.4,
+          "frameIntervalMs": {
+            "p50": 60.7,
+            "p95": 97.1,
+            "p99": 4696.9,
+            "max": 6090.8
+          },
+          "engineMs": {
+            "p50": 60.5,
+            "p95": 87.6,
+            "p99": 100.4,
+            "max": 101.1
+          },
+          "engineCpuPercent": 35,
+          "instances": 166259,
+          "drawCalls": 166259,
+          "mainThreadCpuPercent": 37
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 12.4,
+          "frameIntervalMs": {
+            "p50": 78.8,
+            "p95": 109,
+            "p99": 109.2,
+            "max": 115.2
+          },
+          "engineMs": {
+            "p50": 77,
+            "p95": 105.6,
+            "p99": 108.5,
+            "max": 112.6
+          },
+          "engineCpuPercent": 96.5,
+          "instances": 217542,
+          "drawCalls": 217542,
+          "mainThreadCpuPercent": 99.8
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 10.5,
+          "frameIntervalMs": {
+            "p50": 60.7,
+            "p95": 109.2,
+            "p99": 175.8,
+            "max": 3254.5
+          },
+          "engineMs": {
+            "p50": 59.8,
+            "p95": 107.6,
+            "p99": 111.5,
+            "max": 112.3
+          },
+          "engineCpuPercent": 69.8,
+          "instances": 207578,
+          "drawCalls": 207578,
+          "mainThreadCpuPercent": 72.6
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 34.6,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 12.2,
+            "p99": 18.2,
+            "max": 2564.7
+          },
+          "engineMs": {
+            "p50": 6.6,
+            "p95": 9.2,
+            "p99": 10.1,
+            "max": 10.9
+          },
+          "engineCpuPercent": 24,
+          "instances": 12392,
+          "drawCalls": 12392,
+          "mainThreadCpuPercent": 26.1
+        }
+      }
+    },
+    {
+      "id": "edges-100K-canvas2d",
+      "label": "Edge-heavy, 100,000 edges",
+      "group": "edges",
+      "size": 100000,
+      "renderer": "canvas2d",
+      "rendererUsed": "canvas2d",
+      "nodes": 10000,
+      "edges": 100000,
+      "mountMs": 23.4,
+      "initialRenderMs": 87.3,
+      "updateMs": 1.4,
+      "updateFrameMs": 195.8,
+      "memory": {
+        "beforeMB": 174.2,
+        "afterMB": 142.9,
+        "deltaMB": -31.3
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 8.7,
+          "frameIntervalMs": {
+            "p50": 109.1,
+            "p95": 175.8,
+            "p99": 194,
+            "max": 206.1
+          },
+          "engineMs": {
+            "p50": 103.9,
+            "p95": 167.7,
+            "p99": 189.1,
+            "max": 197.3
+          },
+          "engineCpuPercent": 97,
+          "instances": 368850,
+          "drawCalls": 368850,
+          "mainThreadCpuPercent": 100
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 8.1,
+          "frameIntervalMs": {
+            "p50": 121.3,
+            "p95": 157.6,
+            "p99": 163.7,
+            "max": 163.7
+          },
+          "engineMs": {
+            "p50": 119.4,
+            "p95": 155.2,
+            "p99": 158.6,
+            "max": 163.7
+          },
+          "engineCpuPercent": 97.3,
+          "instances": 351329,
+          "drawCalls": 351329,
+          "mainThreadCpuPercent": 100
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 9.8,
+          "frameIntervalMs": {
+            "p50": 103,
+            "p95": 175.7,
+            "p99": 181.8,
+            "max": 187.9
+          },
+          "engineMs": {
+            "p50": 100,
+            "p95": 168.3,
+            "p99": 181.4,
+            "max": 183.5
+          },
+          "engineCpuPercent": 97.7,
+          "instances": 377981,
+          "drawCalls": 377981,
+          "mainThreadCpuPercent": 100
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 111.2,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 12.2,
+            "p99": 12.2,
+            "max": 30.4
+          },
+          "engineMs": {
+            "p50": 8,
+            "p95": 11.2,
+            "p99": 11.6,
+            "max": 12
+          },
+          "engineCpuPercent": 92.8,
+          "instances": 11583,
+          "drawCalls": 11583,
+          "mainThreadCpuPercent": 98
+        }
+      }
+    },
+    {
+      "id": "mixed-5K-webgl2",
+      "label": "Mixed node types, 5,000",
+      "group": "mixed",
+      "size": 5000,
+      "renderer": "webgl2",
+      "rendererUsed": "webgl2",
+      "nodes": 4998,
+      "edges": 5628,
+      "mountMs": 12.8,
+      "initialRenderMs": 36.5,
+      "updateMs": 1.9,
+      "updateFrameMs": 5,
+      "memory": {
+        "beforeMB": 146.9,
+        "afterMB": 150.2,
+        "deltaMB": 3.3
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 2.6,
+            "p95": 3.2,
+            "p99": 5,
+            "max": 5.1
+          },
+          "engineCpuPercent": 43.7,
+          "instances": 18220,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 46.5
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 2.3,
+            "p95": 3.7,
+            "p99": 4,
+            "max": 4.3
+          },
+          "engineCpuPercent": 41.5,
+          "instances": 12559,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 47.1
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.1,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 1.4,
+            "p95": 2.7,
+            "p99": 3,
+            "max": 3.1
+          },
+          "engineCpuPercent": 25.7,
+          "instances": 15825,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 30.4
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 163.6,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 12.2
+          },
+          "engineMs": {
+            "p50": 0.6,
+            "p95": 2.8,
+            "p99": 3.7,
+            "max": 13.2
+          },
+          "engineCpuPercent": 14.5,
+          "instances": 336,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 19.1
+        }
+      }
+    },
+    {
+      "id": "mixed-10K-webgl2",
+      "label": "Mixed node types, 10,000",
+      "group": "mixed",
+      "size": 10000,
+      "renderer": "webgl2",
+      "rendererUsed": "webgl2",
+      "nodes": 10003,
+      "edges": 11297,
+      "mountMs": 11.9,
+      "initialRenderMs": 31.5,
+      "updateMs": 2.1,
+      "updateFrameMs": 10.8,
+      "memory": {
+        "beforeMB": 157.6,
+        "afterMB": 189.2,
+        "deltaMB": 31.6
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 162.3,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 12,
+            "max": 12.2
+          },
+          "engineMs": {
+            "p50": 5,
+            "p95": 7,
+            "p99": 7.2,
+            "max": 7.3
+          },
+          "engineCpuPercent": 85.8,
+          "instances": 29078,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 89.3
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.3
+          },
+          "engineMs": {
+            "p50": 4.1,
+            "p95": 5.5,
+            "p99": 6,
+            "max": 6.3
+          },
+          "engineCpuPercent": 68.9,
+          "instances": 21915,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 73.6
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 2.6,
+            "p95": 5.5,
+            "p99": 6.5,
+            "max": 6.7
+          },
+          "engineCpuPercent": 48.8,
+          "instances": 27915,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 54.2
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 163.6,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.3,
+            "max": 12.1
+          },
+          "engineMs": {
+            "p50": 1.1,
+            "p95": 3.2,
+            "p99": 5.7,
+            "max": 14.5
+          },
+          "engineCpuPercent": 23.6,
+          "instances": 336,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 29.2
+        }
+      }
+    },
+    {
+      "id": "mixed-5K-canvas2d",
+      "label": "Mixed node types, 5,000",
+      "group": "mixed",
+      "size": 5000,
+      "renderer": "canvas2d",
+      "rendererUsed": "canvas2d",
+      "nodes": 4998,
+      "edges": 5628,
+      "mountMs": 4.2,
+      "initialRenderMs": 24.5,
+      "updateMs": 2,
+      "updateFrameMs": 13.7,
+      "memory": {
+        "beforeMB": 192.6,
+        "afterMB": 26.3,
+        "deltaMB": -166.3
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 87.6,
+          "frameIntervalMs": {
+            "p50": 12.1,
+            "p95": 18.2,
+            "p99": 18.2,
+            "max": 18.2
+          },
+          "engineMs": {
+            "p50": 10.3,
+            "p95": 13.3,
+            "p99": 14,
+            "max": 14.8
+          },
+          "engineCpuPercent": 91.9,
+          "instances": 18220,
+          "drawCalls": 18220,
+          "mainThreadCpuPercent": 99.6
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 101.5,
+          "frameIntervalMs": {
+            "p50": 12,
+            "p95": 18.1,
+            "p99": 18.2,
+            "max": 18.3
+          },
+          "engineMs": {
+            "p50": 8.5,
+            "p95": 13.2,
+            "p99": 13.7,
+            "max": 15.4
+          },
+          "engineCpuPercent": 90.5,
+          "instances": 12559,
+          "drawCalls": 12559,
+          "mainThreadCpuPercent": 99.8
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 142.4,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 12.1,
+            "p99": 12.2,
+            "max": 12.2
+          },
+          "engineMs": {
+            "p50": 5,
+            "p95": 10,
+            "p99": 11.3,
+            "max": 12.8
+          },
+          "engineCpuPercent": 81.7,
+          "instances": 15825,
+          "drawCalls": 15825,
+          "mainThreadCpuPercent": 92.7
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 163.7,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 12.1
+          },
+          "engineMs": {
+            "p50": 1.5,
+            "p95": 2.1,
+            "p99": 2.9,
+            "max": 3.3
+          },
+          "engineCpuPercent": 25,
+          "instances": 336,
+          "drawCalls": 336,
+          "mainThreadCpuPercent": 30.8
+        }
+      }
+    },
+    {
+      "id": "mixed-10K-canvas2d",
+      "label": "Mixed node types, 10,000",
+      "group": "mixed",
+      "size": 10000,
+      "renderer": "canvas2d",
+      "rendererUsed": "canvas2d",
+      "nodes": 10003,
+      "edges": 11297,
+      "mountMs": 8.3,
+      "initialRenderMs": 29.9,
+      "updateMs": 1.5,
+      "updateFrameMs": 19.1,
+      "memory": {
+        "beforeMB": 14.9,
+        "afterMB": 52.3,
+        "deltaMB": 37.3
+      },
+      "phases": {
+        "idle": {
+          "frames": 120,
+          "fps": 43,
+          "frameIntervalMs": {
+            "p50": 24.2,
+            "p95": 30.4,
+            "p99": 30.4,
+            "max": 30.4
+          },
+          "engineMs": {
+            "p50": 21.6,
+            "p95": 25.8,
+            "p99": 26.8,
+            "max": 27.1
+          },
+          "engineCpuPercent": 89.9,
+          "instances": 29078,
+          "drawCalls": 29078,
+          "mainThreadCpuPercent": 99.9
+        },
+        "pan": {
+          "frames": 120,
+          "fps": 50.8,
+          "frameIntervalMs": {
+            "p50": 18.2,
+            "p95": 24.3,
+            "p99": 30.3,
+            "max": 30.4
+          },
+          "engineMs": {
+            "p50": 17.4,
+            "p95": 23.2,
+            "p99": 24.1,
+            "max": 24.5
+          },
+          "engineCpuPercent": 90.4,
+          "instances": 21915,
+          "drawCalls": 21915,
+          "mainThreadCpuPercent": 99.9
+        },
+        "zoom": {
+          "frames": 120,
+          "fps": 83.2,
+          "frameIntervalMs": {
+            "p50": 12.1,
+            "p95": 24.3,
+            "p99": 30.4,
+            "max": 30.4
+          },
+          "engineMs": {
+            "p50": 8.4,
+            "p95": 22.3,
+            "p99": 24.3,
+            "max": 27.6
+          },
+          "engineCpuPercent": 88.9,
+          "instances": 27915,
+          "drawCalls": 27915,
+          "mainThreadCpuPercent": 99.2
+        },
+        "detailPan": {
+          "frames": 120,
+          "fps": 162.3,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 18.1
+          },
+          "engineMs": {
+            "p50": 1.6,
+            "p95": 2.3,
+            "p99": 2.4,
+            "max": 3.8
+          },
+          "engineCpuPercent": 26.6,
+          "instances": 336,
+          "drawCalls": 336,
+          "mainThreadCpuPercent": 30.7
+        }
+      }
+    },
+    {
+      "id": "drag-1K-webgl2",
+      "label": "Dragging 50 tables among 1,000",
+      "group": "drag",
+      "size": 1000,
+      "renderer": "webgl2",
+      "rendererUsed": "webgl2",
+      "nodes": 1000,
+      "edges": 1453,
+      "mountMs": 8.1,
+      "initialRenderMs": 27,
+      "updateMs": 0.2,
+      "updateFrameMs": 4,
+      "memory": {
+        "beforeMB": 25.3,
+        "afterMB": 17.1,
+        "deltaMB": -8.2
+      },
+      "phases": {
+        "drag": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.2
+          },
+          "engineMs": {
+            "p50": 1.6,
+            "p95": 2.8,
+            "p99": 3.8,
+            "max": 4
+          },
+          "engineCpuPercent": 29,
+          "instances": 7650,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 33.4
+        }
+      }
+    },
+    {
+      "id": "drag-5K-webgl2",
+      "label": "Dragging 50 tables among 5,000",
+      "group": "drag",
+      "size": 5000,
+      "renderer": "webgl2",
+      "rendererUsed": "webgl2",
+      "nodes": 5000,
+      "edges": 7416,
+      "mountMs": 10.1,
+      "initialRenderMs": 30.5,
+      "updateMs": 1,
+      "updateFrameMs": 7.6,
+      "memory": {
+        "beforeMB": 19.1,
+        "afterMB": 39.2,
+        "deltaMB": 20.1
+      },
+      "phases": {
+        "drag": {
+          "frames": 120,
+          "fps": 165,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 6.2,
+            "p99": 6.2,
+            "max": 6.3
+          },
+          "engineMs": {
+            "p50": 3.8,
+            "p95": 4.9,
+            "p99": 5,
+            "max": 5.2
+          },
+          "engineCpuPercent": 61.6,
+          "instances": 9077,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 67.1
+        }
+      }
+    },
+    {
+      "id": "drag-1K-canvas2d",
+      "label": "Dragging 50 tables among 1,000",
+      "group": "drag",
+      "size": 1000,
+      "renderer": "canvas2d",
+      "rendererUsed": "canvas2d",
+      "nodes": 1000,
+      "edges": 1453,
+      "mountMs": 1,
+      "initialRenderMs": 19.7,
+      "updateMs": 0.2,
+      "updateFrameMs": 16.6,
+      "memory": {
+        "beforeMB": 39.6,
+        "afterMB": 21.7,
+        "deltaMB": -18
+      },
+      "phases": {
+        "drag": {
+          "frames": 120,
+          "fps": 154.7,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 12.1,
+            "p99": 12.1,
+            "max": 12.1
+          },
+          "engineMs": {
+            "p50": 5.5,
+            "p95": 7.2,
+            "p99": 7.7,
+            "max": 8.1
+          },
+          "engineCpuPercent": 87.8,
+          "instances": 7650,
+          "drawCalls": 7650,
+          "mainThreadCpuPercent": 99
+        }
+      }
+    },
+    {
+      "id": "drag-5K-canvas2d",
+      "label": "Dragging 50 tables among 5,000",
+      "group": "drag",
+      "size": 5000,
+      "renderer": "canvas2d",
+      "rendererUsed": "canvas2d",
+      "nodes": 5000,
+      "edges": 7416,
+      "mountMs": 4,
+      "initialRenderMs": 27.1,
+      "updateMs": 1.1,
+      "updateFrameMs": 25.9,
+      "memory": {
+        "beforeMB": 23.6,
+        "afterMB": 23.9,
+        "deltaMB": 0.3
+      },
+      "phases": {
+        "drag": {
+          "frames": 120,
+          "fps": 143.5,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 12.1,
+            "p99": 12.2,
+            "max": 12.2
+          },
+          "engineMs": {
+            "p50": 6.1,
+            "p95": 8.5,
+            "p99": 9.2,
+            "max": 9.3
+          },
+          "engineCpuPercent": 91,
+          "instances": 9077,
+          "drawCalls": 9077,
+          "mainThreadCpuPercent": 99.6
+        }
+      }
+    },
+    {
+      "id": "context-loss-5K-webgl2",
+      "label": "GPU context loss and recovery, 5,000 tables",
+      "group": "context-loss",
+      "size": 5000,
+      "renderer": "webgl2",
+      "rendererUsed": "webgl2",
+      "nodes": 5000,
+      "edges": 7416,
+      "mountMs": 10,
+      "initialRenderMs": 33.7,
+      "updateMs": 0.9,
+      "updateFrameMs": 9,
+      "memory": {
+        "beforeMB": 25.8,
+        "afterMB": 26.9,
+        "deltaMB": 1.1
+      },
+      "phases": {
+        "idle": {
+          "frames": 30,
+          "fps": 150.1,
+          "frameIntervalMs": {
+            "p50": 6.1,
+            "p95": 12.1,
+            "p99": 12.1,
+            "max": 12.1
+          },
+          "engineMs": {
+            "p50": 6.2,
+            "p95": 9,
+            "p99": 9.2,
+            "max": 9.2
+          },
+          "engineCpuPercent": 95.2,
+          "instances": 31590,
+          "drawCalls": 1,
+          "mainThreadCpuPercent": 99
+        }
+      },
+      "contextLoss": {
+        "restoreMs": 12.8,
+        "recovered": true
+      }
+    }
+  ]
+}
