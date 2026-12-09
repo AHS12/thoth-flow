@@ -16,6 +16,7 @@ export {
 } from "./mount";
 export type { MiniMapOptions } from "./minimap";
 export type { ControlsOptions } from "./controls";
+export type { HistoryOptions, HistoryState } from "./history";
 export { Engine, WebGL2UnavailableError, type EngineCallbacks, type EngineOptions, type KeyCode } from "./engine";
 export { applyEdgeChanges, applyNodeChanges, addEdge } from "./changes";
 export {

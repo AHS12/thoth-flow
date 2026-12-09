@@ -105,6 +105,12 @@ export const ThothFlow = forwardRef<FlowInstance, ThothFlowProps>(function Thoth
       updateNodeData: (id, update, opts) => handleRef.current?.updateNodeData(id, update, opts),
       updateEdge: (id, update, opts) => handleRef.current?.updateEdge(id, update, opts),
       updateEdgeData: (id, update, opts) => handleRef.current?.updateEdgeData(id, update, opts),
+      undo: () => handleRef.current?.undo() ?? false,
+      redo: () => handleRef.current?.redo() ?? false,
+      canUndo: () => handleRef.current?.canUndo() ?? false,
+      canRedo: () => handleRef.current?.canRedo() ?? false,
+      clearHistory: () => handleRef.current?.clearHistory(),
+      batch: (fn) => (handleRef.current ? handleRef.current.batch(fn) : fn()),
       toObject: () => handleRef.current?.toObject() ?? { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
     };
   }, []);

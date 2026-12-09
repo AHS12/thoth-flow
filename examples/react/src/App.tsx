@@ -75,6 +75,7 @@ export function App() {
   const [noSelfLinks, setNoSelfLinks] = useState(true);
   const [reconnectable, setReconnectable] = useState(true);
   const [raiseEdges, setRaiseEdges] = useState(false);
+  const [undoable, setUndoable] = useState({ canUndo: false, canRedo: false });
 
   const load = (count: number) => {
     const graph = createGraph(count);
@@ -183,6 +184,8 @@ export function App() {
         <button aria-pressed={noSelfLinks} onClick={() => setNoSelfLinks(!noSelfLinks)}>Reject self-links</button>
         <button aria-pressed={reconnectable} onClick={() => setReconnectable(!reconnectable)}>Reconnect edges</button>
         <button aria-pressed={raiseEdges} onClick={() => setRaiseEdges(!raiseEdges)}>Raise selected edges</button>
+        <button disabled={!undoable.canUndo} onClick={() => flow.current?.undo()}>Undo</button>
+        <button disabled={!undoable.canRedo} onClick={() => flow.current?.redo()}>Redo</button>
       </div>
       <div className="canvas">
         {error ? (
@@ -207,6 +210,8 @@ export function App() {
             connectionMode={loose ? "loose" : "strict"}
             edgesReconnectable={reconnectable}
             elevateEdgesOnSelect={raiseEdges}
+            history
+            onHistoryChange={setUndoable}
             onReconnect={(oldEdge, connection) => setEdges((es) => reconnectEdge(oldEdge, connection, es))}
             onReconnectEnd={(_event, edge, _end, state) => {
               // Dropping an edge end on empty canvas deletes the edge, as in XY Flow's example.

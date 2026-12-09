@@ -10,6 +10,7 @@ import { Controls, type ControlsOptions } from "./controls";
 import { MiniMap, type MiniMapOptions } from "./minimap";
 import { applyEdgeChanges, applyNodeChanges } from "./changes";
 import { diffById } from "./diff";
+import { History, type HistoryOptions, type HistoryState } from "./history";
 import type {
   Connection,
   ConnectionLineStyle,
@@ -96,6 +97,8 @@ export interface FlowCallbacks {
   onNodesDelete?: ((nodes: FlowNode[]) => void) | undefined;
   onEdgesDelete?: ((edges: FlowEdge[]) => void) | undefined;
   onDelete?: ((elements: DeleteElements) => void) | undefined;
+  /** Whether undo and redo have anything to do changed; for toolbar buttons. */
+  onHistoryChange?: ((state: HistoryState) => void) | undefined;
   /** The controls panel's lock button was pressed; `interactive` is the new state. */
   onInteractiveChange?: ((interactive: boolean) => void) | undefined;
   /**
@@ -171,6 +174,16 @@ export interface FlowOptions extends FlowCallbacks {
   edgesReconnectable?: boolean | undefined;
   /** How close (px) a press must be to an edge end to pick it up. Default 10. */
   reconnectRadius?: number | undefined;
+  /**
+   * Undo and redo, off by default: `true` or `{ limit, mergeMs }`. Records content changes
+   * from any source (selection and viewport are never steps) and adds the undo / redo keys
+   * and the instance's `undo()`, `redo()`, `batch()`. A Thoth Flow extension.
+   */
+  history?: boolean | HistoryOptions | undefined;
+  /** Default "Mod+z" while `history` is on ("Mod" is Ctrl, or Cmd on a Mac); null turns it off. */
+  undoKeyCode?: KeyCode | null | undefined;
+  /** Default ["Mod+Shift+z", "Mod+y"] while `history` is on; null turns it off. */
+  redoKeyCode?: KeyCode | null | undefined;
   /** Draw selected edges above the nodes. Default false. */
   elevateEdgesOnSelect?: boolean | undefined;
   /** Draw selected and dragged nodes above the other nodes. Default true. */
@@ -282,6 +295,9 @@ export const FLOW_OPTION_KEYS = [
   "connectionLineType",
   "connectOnClick",
   "connectionMode",
+  "history",
+  "undoKeyCode",
+  "redoKeyCode",
   "elevateEdgesOnSelect",
   "elevateNodesOnSelect",
   "edgesReconnectable",
@@ -347,6 +363,7 @@ export const FLOW_CALLBACK_KEYS = [
   "onEdgesDelete",
   "onDelete",
   "onInteractiveChange",
+  "onHistoryChange",
 ] as const satisfies readonly (keyof FlowCallbacks)[];
 
 const CONTEXT_RESTORE_GRACE_MS = 4000;
@@ -372,6 +389,9 @@ const ENGINE_OPTION_KEYS = [
   "connectionLineType",
   "connectOnClick",
   "connectionMode",
+  "history",
+  "undoKeyCode",
+  "redoKeyCode",
   "elevateEdgesOnSelect",
   "elevateNodesOnSelect",
   "edgesReconnectable",
@@ -542,6 +562,9 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     reconnectRadius: o.reconnectRadius ?? 10,
     elevateEdgesOnSelect: o.elevateEdgesOnSelect ?? false,
     elevateNodesOnSelect: o.elevateNodesOnSelect ?? true,
+    // The keys only exist while history is on.
+    undoKeyCode: !o.history ? null : o.undoKeyCode === undefined ? "Mod+z" : o.undoKeyCode,
+    redoKeyCode: !o.history ? null : o.redoKeyCode === undefined ? ["Mod+Shift+z", "Mod+y"] : o.redoKeyCode,
     nodeExtent: o.nodeExtent ?? null,
     translateExtent: o.translateExtent ?? null,
   });
@@ -550,6 +573,7 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     onNodesChange: (changes) => {
       if (ownNodes) {
         ownNodes = applyNodeChanges(changes, ownNodes);
+        history?.observeNodes(ownNodes);
         engine?.setNodes(ownNodes);
       }
       p().onNodesChange?.(changes);
@@ -557,6 +581,7 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     onEdgesChange: (changes) => {
       if (ownEdges) {
         ownEdges = applyEdgeChanges(changes, ownEdges);
+        history?.observeEdges(ownEdges);
         engine?.setEdges(ownEdges);
       }
       p().onEdgesChange?.(changes);
@@ -595,6 +620,13 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     onNodesDelete: (nodes) => p().onNodesDelete?.(nodes),
     onEdgesDelete: (edges) => p().onEdgesDelete?.(edges),
     onDelete: (elements) => p().onDelete?.(elements),
+    // Keyboard undo follows the lock: a locked canvas does not change its data from the keyboard.
+    onUndo: () => {
+      if (!locked) history?.undo();
+    },
+    onRedo: () => {
+      if (!locked) history?.redo();
+    },
     // A lost context normally returns within moments; if it does not, carry on with Canvas 2D.
     onContextLost: () => {
       if (lostTimer) clearTimeout(lostTimer);
@@ -667,6 +699,35 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
   const patch = <T extends { id: string }>(items: T[], id: string, make: (item: T) => T): T[] =>
     items.map((item) => (item.id === id ? make(item) : item));
 
+  let history: History | null = null;
+  /** Starts, retunes or stops undo / redo to match the `history` option. */
+  const syncHistory = () => {
+    const option = current.history;
+    if (!option) {
+      if (history) {
+        history.destroy();
+        history = null;
+        p().onHistoryChange?.({ canUndo: false, canRedo: false });
+      }
+      return;
+    }
+    const settings: HistoryOptions = option === true ? {} : option;
+    if (history) {
+      history.setOptions(settings);
+      return;
+    }
+    history = new History(
+      nodesNow(),
+      edgesNow(),
+      settings,
+      (nodeChanges, edgeChanges) => {
+        if (nodeChanges.length) callbacks.onNodesChange?.(nodeChanges);
+        if (edgeChanges.length) callbacks.onEdgesChange?.(edgeChanges);
+      },
+      (state) => p().onHistoryChange?.(state),
+    );
+  };
+
   const requireEngine = (): Engine => {
     if (!engine) throw new Error("thoth-flow: the canvas is not running");
     return engine;
@@ -738,6 +799,18 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
           return { ...edge, data: options?.replace ? next : { ...edge.data, ...next } };
         }),
       ),
+    undo: () => history?.undo() ?? false,
+    redo: () => history?.redo() ?? false,
+    canUndo: () => history?.canUndo() ?? false,
+    canRedo: () => history?.canRedo() ?? false,
+    clearHistory: () => history?.clear(),
+    batch: (fn) => {
+      if (history) history.batch(fn, flushJobs);
+      else {
+        fn();
+        flushJobs();
+      }
+    },
     toObject: () => ({ nodes: engine?.getNodes() ?? [...nodesNow()], edges: [...edgesNow()], viewport: engine?.getViewport() ?? ORIGIN }),
     redraw: () => engine?.requestRender(),
     getStats: () => engine?.getStats() ?? NO_STATS,
@@ -752,12 +825,15 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
         engine.setRenderers(current.nodeTypes, current.edgeTypes);
       }
       // Passing `nodes` (or `edges`) at any point makes them controlled from then on.
+      if (current.history !== prev.history) syncHistory();
       if (current.nodes !== prev.nodes && current.nodes !== undefined) {
         ownNodes = null;
+        history?.observeNodes(current.nodes);
         engine.setNodes(current.nodes);
       }
       if (current.edges !== prev.edges && current.edges !== undefined) {
         ownEdges = null;
+        history?.observeEdges(current.edges);
         engine.setEdges(current.edges);
       }
       if (ENGINE_OPTION_KEYS.some((key) => current[key] !== prev[key])) {
@@ -778,6 +854,8 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
       if (destroyed) return;
       destroyed = true;
       if (lostTimer) clearTimeout(lostTimer);
+      history?.destroy();
+      history = null;
       // mount() created this canvas and it is about to be removed, so give the GPU context back now.
       engine?.destroy({ releaseContext: true });
       engine = null;
@@ -844,6 +922,7 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
   }
 
   const started = engine as Engine;
+  syncHistory();
   syncMiniMap();
   syncControls();
   if (started.renderer === "webgl2" || current.renderer === "canvas2d") configure(started);

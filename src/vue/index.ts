@@ -41,6 +41,8 @@ import {
   type FlowNode,
   type FlowOptions,
   type FrameStats,
+  type HistoryOptions,
+  type HistoryState,
   type KeyCode,
   type MiniMapOptions,
   type NodeChange,
@@ -82,6 +84,10 @@ export const ThothFlow = defineComponent({
     reconnectRadius: { type: Number, default: undefined },
     elevateEdgesOnSelect: flag,
     elevateNodesOnSelect: flag,
+    /** Undo and redo: `true` or `{ limit, mergeMs }`. Off by default. */
+    history: { type: [Boolean, Object] as PropType<boolean | HistoryOptions>, default: undefined },
+    undoKeyCode: { type: [String, Array] as PropType<KeyCode | null>, default: undefined },
+    redoKeyCode: { type: [String, Array] as PropType<KeyCode | null>, default: undefined },
     /** A function, not an event, because it answers: whether two handles may be connected. */
     isValidConnection: { type: Function as PropType<(connection: Connection) => boolean>, default: undefined },
     fitView: flag,
@@ -165,6 +171,7 @@ export const ThothFlow = defineComponent({
     edgesDelete: (_edges: FlowEdge[]) => true,
     delete: (_elements: DeleteElements) => true,
     interactiveChange: (_interactive: boolean) => true,
+    historyChange: (_state: HistoryState) => true,
   },
   setup(props, { emit, slots, expose }) {
     const container = shallowRef<HTMLDivElement | null>(null);
@@ -224,6 +231,7 @@ export const ThothFlow = defineComponent({
         onEdgesDelete: (edges) => emit("edgesDelete", edges),
         onDelete: (elements) => emit("delete", elements),
         onInteractiveChange: (interactive) => emit("interactiveChange", interactive),
+        onHistoryChange: (state) => emit("historyChange", state),
       });
     });
 
@@ -281,6 +289,12 @@ export const ThothFlow = defineComponent({
       updateNodeData: (id, update, opts) => call((x) => x.updateNodeData(id, update, opts), undefined),
       updateEdge: (id, update, opts) => call((x) => x.updateEdge(id, update, opts), undefined),
       updateEdgeData: (id, update, opts) => call((x) => x.updateEdgeData(id, update, opts), undefined),
+      undo: () => call((x) => x.undo(), false),
+      redo: () => call((x) => x.redo(), false),
+      canUndo: () => call((x) => x.canUndo(), false),
+      canRedo: () => call((x) => x.canRedo(), false),
+      clearHistory: () => call((x) => x.clearHistory(), undefined),
+      batch: (fn) => (handle.value ? handle.value.batch(fn) : fn()),
       toObject: () => call((x) => x.toObject(), { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }),
     };
     expose(instance);

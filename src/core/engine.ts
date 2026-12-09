@@ -183,6 +183,9 @@ export interface EngineCallbacks {
   onConnectStart?: ((event: MouseEvent, params: OnConnectStartParams) => void) | undefined;
   onConnectEnd?: ((event: MouseEvent | KeyboardEvent, state: FinalConnectionState) => void) | undefined;
   isValidConnection?: ((connection: Connection) => boolean) | undefined;
+  /** The undo or redo key combination was pressed inside the canvas. */
+  onUndo?: (() => void) | undefined;
+  onRedo?: (() => void) | undefined;
   onReconnectStart?: ((event: MouseEvent, edge: FlowEdge, handleType: "source" | "target") => void) | undefined;
   onReconnect?: ((oldEdge: FlowEdge, newConnection: Connection) => void) | undefined;
   onReconnectEnd?: ((event: MouseEvent, edge: FlowEdge, handleType: "source" | "target", state: FinalConnectionState) => void) | undefined;
@@ -284,6 +287,9 @@ export interface EngineOptions {
   elevateEdgesOnSelect: boolean;
   /** Selected (and dragged) nodes are drawn above the other nodes. */
   elevateNodesOnSelect: boolean;
+  /** Key combinations such as "Mod+z" ("Mod" is Ctrl, or Cmd on a Mac). Null: off. */
+  undoKeyCode: KeyCode | null;
+  redoKeyCode: KeyCode | null;
   /** Where the view may go, in flow units. */
   translateExtent: CoordinateExtent | null;
 }
@@ -330,6 +336,8 @@ const DEFAULT_OPTIONS: EngineOptions = {
   reconnectRadius: 10,
   elevateEdgesOnSelect: false,
   elevateNodesOnSelect: true,
+  undoKeyCode: null,
+  redoKeyCode: null,
 };
 
 /** A connection being made, by dragging or by clicking two handles. */
@@ -379,6 +387,24 @@ function keyList(code: KeyCode | null): readonly string[] {
 /** True when a key event is one of `code`'s keys. "Space" also matches the " " key. */
 function isKey(code: KeyCode | null, event: KeyboardEvent): boolean {
   return keyList(code).some((k) => event.key === k || event.code === k || (k === "Space" && event.key === " "));
+}
+
+/**
+ * True when a key event is one of `code`'s combinations, such as "Mod+z" or
+ * "Mod+Shift+z". "Mod" is Ctrl or Cmd. Shift and Alt must match exactly, so
+ * "Mod+z" is not also "Mod+Shift+z".
+ */
+function isCombo(code: KeyCode | null, event: KeyboardEvent): boolean {
+  return keyList(code).some((combo) => {
+    const parts = combo.split("+");
+    const key = (parts.pop() ?? "").toLowerCase();
+    const mods = new Set(parts.map((m) => m.toLowerCase()));
+    if (event.key.toLowerCase() !== key && event.code.toLowerCase() !== key && event.code.toLowerCase() !== `key${key}`) return false;
+    const ctrl = mods.has("control") || mods.has("ctrl");
+    const meta = mods.has("meta") || mods.has("cmd");
+    if (mods.has("mod") ? !(event.ctrlKey || event.metaKey) : event.ctrlKey !== ctrl || event.metaKey !== meta) return false;
+    return event.shiftKey === mods.has("shift") && event.altKey === mods.has("alt");
+  });
 }
 
 /** Editable targets keep their keys: typing in an input must never delete nodes. */
@@ -2143,6 +2169,18 @@ export class Engine {
     if (event.key === "Escape" && this.clickConnect) {
       this.cancelClickConnect(event);
       return;
+    }
+    if (!event.repeat && this.press === null) {
+      if (isCombo(this.options.redoKeyCode, event)) {
+        event.preventDefault();
+        this.callbacks.onRedo?.();
+        return;
+      }
+      if (isCombo(this.options.undoKeyCode, event)) {
+        event.preventDefault();
+        this.callbacks.onUndo?.();
+        return;
+      }
     }
     if (isKey(this.options.panActivationKeyCode, event) && event.key === " ") {
       // Keep the page from scrolling while Space is used to pan the canvas.

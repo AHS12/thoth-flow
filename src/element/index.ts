@@ -58,6 +58,7 @@ const EVENTS = {
   onEdgesDelete: ["edges-delete", ["edges"]],
   onDelete: ["delete", ["elements"]],
   onInteractiveChange: ["interactive-change", ["interactive"]],
+  onHistoryChange: ["history-change", ["state"]],
 } as const satisfies Record<Exclude<keyof FlowCallbacks, Answering>, readonly [string, readonly string[]]>;
 
 const DATA_KEYS = [...FLOW_OPTION_KEYS, "defaultNodes", "defaultEdges", "defaultViewport", "fitView", "renderer", "onBeforeDelete", "isValidConnection"] as const satisfies readonly (keyof DataOptions)[];

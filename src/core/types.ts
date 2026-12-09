@@ -548,6 +548,14 @@ export interface FlowInstance {
   updateEdgeData(id: string, update: Record<string, unknown> | ((edge: FlowEdge) => Record<string, unknown>), options?: { replace?: boolean }): void;
   /** Nodes, edges and viewport, for saving. */
   toObject(): FlowObject;
+  /** Undoes the last step; false when there was none or `history` is off. */
+  undo(): boolean;
+  redo(): boolean;
+  canUndo(): boolean;
+  canRedo(): boolean;
+  clearHistory(): void;
+  /** Everything `fn` changes (data helpers included) is one undo step. Runs `fn` right away. */
+  batch(fn: () => void): void;
 }
 
 /** What `toObject()` returns. */
