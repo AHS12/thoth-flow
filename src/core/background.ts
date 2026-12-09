@@ -25,6 +25,8 @@ export interface BackgroundOptions {
 
 /** Below this on-screen spacing (px) a pattern is only noise, so it is left out. */
 const MIN_GAP_PX = 6;
+/** Lines and crosses fade in between MIN_GAP_PX and this spacing instead of popping in dense. */
+const FULL_GAP_PX = 16;
 
 const pair = (value: number | readonly [number, number] | undefined, fallback: number): [number, number] =>
   value === undefined ? [fallback, fallback] : typeof value === "number" ? [value, value] : [value[0], value[1]];
@@ -47,14 +49,17 @@ function layerFor(bg: BackgroundOptions, zoom: number): Layer | null {
   const [offX, offY] = pair(bg.offset, 0);
   const variant = bg.variant ?? "dots";
   const width = bg.lineWidth ?? 1;
+  // Fine lines get lighter as they close up, so zooming out never turns the canvas into a mesh.
+  const fade = Math.min(1, (Math.min(gx, gy) - MIN_GAP_PX) / (FULL_GAP_PX - MIN_GAP_PX));
+  const color = variant === "dots" || fade >= 1 ? bg.color : `color-mix(in srgb, ${bg.color} ${Math.round(fade * 100)}%, transparent)`;
   let image: string;
   let ox = offX * zoom;
   let oy = offY * zoom;
   if (variant === "lines") {
     // Two thin gradients: one vertical line and one horizontal line per cell.
     image =
-      `linear-gradient(to right, ${bg.color} ${width}px, transparent ${width}px),` +
-      `linear-gradient(to bottom, ${bg.color} ${width}px, transparent ${width}px)`;
+      `linear-gradient(to right, ${color} ${width}px, transparent ${width}px),` +
+      `linear-gradient(to bottom, ${color} ${width}px, transparent ${width}px)`;
     return { image, size: `${gx}px ${gy}px, ${gx}px ${gy}px`, gx, gy, ox, oy };
   }
   if (variant === "cross") {
@@ -62,7 +67,7 @@ function layerFor(bg: BackgroundOptions, zoom: number): Layer | null {
     const half = arm / 2;
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${gx}" height="${gy}">` +
-      `<path d="M${gx / 2 - half} ${gy / 2}H${gx / 2 + half}M${gx / 2} ${gy / 2 - half}V${gy / 2 + half}" stroke="${bg.color}" stroke-width="${width}"/></svg>`;
+      `<path d="M${gx / 2 - half} ${gy / 2}H${gx / 2 + half}M${gx / 2} ${gy / 2 - half}V${gy / 2 + half}" stroke="${bg.color}" stroke-opacity="${Math.max(0, fade)}" stroke-width="${width}"/></svg>`;
     image = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
     ox -= gx / 2;
     oy -= gy / 2;

@@ -28,7 +28,7 @@ background: [
 ]
 ```
 
-The background is CSS on the flow's element, not drawn by the GPU or the Canvas 2D fallback, so it costs nothing per frame beyond moving its offset. A pattern whose spacing drops below 6 px on screen is left out, as it would only be noise.
+The background is CSS on the flow's element, not drawn by the GPU or the Canvas 2D fallback, so it costs nothing per frame beyond moving its offset. A pattern whose spacing drops below 6 px on screen is left out, as it would only be noise. Lines and crosses fade out gradually between 16 px and 6 px, so zooming out never turns a fine grid into a mesh while the coarse one stays.
 
 ## Panels
 

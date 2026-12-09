@@ -130,7 +130,8 @@ const { scene = 'workflow', sizes = false, renderers = false, minimap = false, f
     let controls = false
     let keepInView = false
     let reconnect = false
-    let grid = false
+    // A fine and a coarse line grid by default; the Grid switch goes back to dots.
+    let grid = true
     const minimapToggle = host.querySelector<HTMLButtonElement>('.tf-demo__toggle')!
     let showMinimap = withMinimap
 
@@ -153,8 +154,9 @@ const { scene = 'workflow', sizes = false, renderers = false, minimap = false, f
         edgeTypes: withFeatures ? shaped : edgeTypes,
         background: grid
           ? [
-              { variant: 'lines' as const, gap: 20, color: palette.dots, lineWidth: 0.5 },
-              { variant: 'lines' as const, gap: 100, color: palette.dots },
+              // Faint 20-unit lines under stronger 100-unit ones, mixed from the theme's dot colour.
+              { variant: 'lines' as const, gap: 20, color: `color-mix(in srgb, ${palette.dots} 40%, ${palette.canvas})` },
+              { variant: 'lines' as const, gap: 100, color: `color-mix(in srgb, ${palette.dots} 85%, ${palette.canvas})` },
             ]
           : { gap: 20, size: 1.5, color: palette.dots },
         nodeExtent: withFeatures && keepInView ? ('viewport' as const) : undefined,
