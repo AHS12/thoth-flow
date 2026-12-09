@@ -23,14 +23,20 @@ Node, edge, change and connection shapes; `applyNodeChanges`, `applyEdgeChanges`
 - **Partial box selection is `boxSelectionMode: "partial"`**, because `selectionMode` already means where the selection lives.
 - **The default edge path is smooth step**, not bezier: it is cheaper to draw. `path: "bezier"` on a renderer, or `type: "bezier"` on an edge, gives XY Flow's default look.
 - **The Delete key defaults to Backspace and Delete**, and only acts after a press inside the canvas.
+- **A multi-selection stops at `nodeExtent` as one block** and keeps its shape; XY Flow clamps each node on its own. See [Limits](/concepts/limits/).
+- **`nodeExtent: "viewport"`** keeps nodes on screen (Thoth Flow only).
+- **A controlled `viewport` never holds the view back:** it is applied whenever it changes, and the user can pan and zoom in between. XY Flow does not move until the host hands the new viewport back.
+- **`isValidConnection` is asked once per handle** the pointer reaches, not on every move, and a rejected handle turns the line red (`connectionLineStyle.invalidStroke`).
+- **`edgesReconnectable` is off by default**, so existing apps see no change; XY Flow enables it whenever `onReconnect` is set.
+- **Edge `zIndex` works in layers:** negative below every node, positive above every node.
+- **Undo and redo are built in** (`history`, off by default). See [Undo and redo](/concepts/history/).
+- **Backgrounds are an option** (`background`, with `variant` and arrays to stack), not a `<Background>` child.
+- **Data helpers batch:** `setNodes`, `updateNode` and the rest made in one task are applied together, and reach `onNodesChange` as `add` / `replace` / `remove` changes.
 
 ## Not there yet
 
 These XY Flow features have no Thoth Flow counterpart yet. For now, build them with overlay children or the instance API:
 
-- `<Panel>` and `<NodeToolbar>` components
-- Edge reconnection by dragging an edge end, `isValidConnection`, connection line styles
-- Controlled `viewport`, `translateExtent` and `nodeExtent`
-- Background variants other than dots
-- Sub-flows and parent/child nodes
+- Sub-flows and parent/child nodes (`parentId`, `extent: "parent"`, `expandParent`)
+- `<EdgeToolbar>` and HTML edge labels
 - Keyboard navigation and an accessibility tree for nodes

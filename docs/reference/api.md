@@ -11,11 +11,15 @@ Accepted by `mount()`, `<ThothFlow>` in every framework, and `<thoth-flow>`.
 
 | Option | Type | Default | |
 | --- | --- | --- | --- |
-| `nodes` | `FlowNode[]` | required | |
-| `edges` | `FlowEdge[]` | required | |
+| `nodes` | `FlowNode[]` | | Controlled nodes. Leave out to let the flow keep its own. See [uncontrolled](/concepts/nodes-and-edges/#uncontrolled-let-the-flow-keep-the-data) |
+| `edges` | `FlowEdge[]` | | Controlled edges |
+| `defaultNodes` / `defaultEdges` | `FlowNode[]` / `FlowEdge[]` | | Starting data when `nodes` / `edges` are not given. Read once |
 | `nodeTypes` | `Record<string, NodeRenderer>` | required | See [Node renderers](/concepts/node-renderers/) |
 | `edgeTypes` | `Record<string, EdgeRenderer>` | required | `default` is used for edges without a matching type |
 | `defaultViewport` | `{ x, y, zoom }` | | Read once, at mount |
+| `viewport` | `{ x, y, zoom }` | | Controlled viewport: applied whenever it changes. See [Limits and the viewport](/concepts/limits/#a-controlled-viewport) |
+| `nodeExtent` | `[[x0, y0], [x1, y1]] \| "viewport"` | | Where nodes may be dragged or resized to; `"viewport"` keeps them on screen. See [limits](/concepts/limits/) |
+| `translateExtent` | `[[x0, y0], [x1, y1]]` | | Where the view may go |
 | `fitView` | `boolean` | `true` | Fit all nodes at mount when there is no `defaultViewport` |
 | `minZoom` / `maxZoom` | `number` | `0.01` / `2` | |
 | `panOnDrag` | `boolean` | `true` | |
@@ -27,6 +31,17 @@ Accepted by `mount()`, `<ThothFlow>` in every framework, and `<thoth-flow>`.
 | `zoomOnScroll` | `boolean` | `true` | When `false` the wheel scrolls the page; pinch (Ctrl + wheel) still zooms |
 | `snapToGrid` / `snapGrid` | `boolean` / `[x, y]` | `false` / `[15, 15]` | |
 | `connectionRadius` | `number` | `20` | How close a dragged connection must come to a handle |
+| `connectionMode` | `"strict" \| "loose"` | `"strict"` | `"loose"` connects any handle to any other. See [Connections](/concepts/connections/) |
+| `connectOnClick` | `boolean` | `true` | Click a handle, then another, to connect |
+| `connectionLineType` | `EdgePathType` | `"smoothstep"` | Path of the line while connecting |
+| `connectionLineStyle` | `{ stroke?, strokeWidth?, strokeDasharray?, invalidStroke? }` | | Look of that line |
+| `isValidConnection` | `(connection) => boolean` | | Asked when the pointer reaches a new handle |
+| `edgesReconnectable` | `boolean` | `false` | Edge ends can be dragged to other handles. See [reconnecting](/concepts/connections/#reconnecting-edges) |
+| `reconnectRadius` | `number` | `10` | px around an edge end that picks it up |
+| `elevateEdgesOnSelect` | `boolean` | `false` | Draw selected edges above nodes. See [stacking](/concepts/edges/#stacking) |
+| `elevateNodesOnSelect` | `boolean` | `true` | Draw selected and dragged nodes above the others |
+| `history` | `boolean \| { limit?, mergeMs? }` | off | Undo and redo. See [Undo and redo](/concepts/history/) |
+| `undoKeyCode` / `redoKeyCode` | `KeyCode \| null` | `"Mod+z"` / `["Mod+Shift+z", "Mod+y"]` | Only while `history` is on |
 | `selectionMode` | `"props" \| "internal"` | `"props"` | See [selection modes](/concepts/nodes-and-edges/#selection-modes) |
 | `boxSelectionMode` | `"full" \| "partial"` | `"full"` | Whether the selection box must contain a node or only touch it |
 | `nodeDragThreshold` | `number` | `3` | Pointer travel in px before pressing a node becomes a drag |
@@ -41,14 +56,14 @@ Accepted by `mount()`, `<ThothFlow>` in every framework, and `<thoth-flow>`.
 | `zoomActivationKeyCode` | `KeyCode \| null` | `["Meta", "Control"]` | |
 | `deleteKeyCode` | `KeyCode \| null` | `["Backspace", "Delete"]` | See [deleting](/concepts/interaction/#deleting) |
 | `edgeLabelMinZoom` | `number` | `0.3` | Edge labels and renderer decorations are skipped below this zoom |
-| `background` | `{ gap?, size?, color } \| null` | none | Dot grid behind the canvas |
+| `background` | `BackgroundOptions \| BackgroundOptions[] \| null` | none | Dots, lines or crosses behind the canvas; an array stacks them. See [Backgrounds](/concepts/overlays/#backgrounds) |
 | `minimap` | `boolean \| MiniMapOptions` | off | Overview of the whole diagram in a corner. See [Minimap](/concepts/minimap/) |
 | `controls` | `boolean \| ControlsOptions` | off | Zoom, fit view and lock buttons. See [Controls](/concepts/controls/) |
 | `renderer` | `"webgl2" \| "canvas2d"` | `"webgl2"` | GPU by default, with an automatic Canvas 2D fallback; `"canvas2d"` forces the fallback. Read once, at mount. See [GPU and the Canvas 2D fallback](/concepts/gpu-fallback/) |
 
 ## Callbacks
 
-Same names and arguments as XY Flow: `onNodesChange`, `onEdgesChange`, `onSelectionChange`, `onConnect`, `onNodeClick`, `onNodeDoubleClick`, `onNodeDragStart`, `onNodeDrag`, `onNodeDragStop`, `onNodeMouseEnter`, `onNodeMouseMove`, `onNodeMouseLeave`, `onNodeContextMenu`, `onEdgeClick`, `onEdgeMouseEnter`, `onEdgeMouseLeave`, `onEdgeContextMenu`, `onPaneClick`, `onPaneContextMenu`, `onPaneMouseMove`, `onViewportChange`, `onInit`, `onBeforeDelete`, `onNodesDelete`, `onEdgesDelete`, `onDelete`. See [deleting](/concepts/interaction/#deleting).
+Same names and arguments as XY Flow: `onNodesChange`, `onEdgesChange`, `onSelectionChange`, `onConnect`, `onNodeClick`, `onNodeDoubleClick`, `onNodeDragStart`, `onNodeDrag`, `onNodeDragStop`, `onNodeMouseEnter`, `onNodeMouseMove`, `onNodeMouseLeave`, `onNodeContextMenu`, `onEdgeClick`, `onEdgeMouseEnter`, `onEdgeMouseLeave`, `onEdgeContextMenu`, `onPaneClick`, `onPaneContextMenu`, `onPaneMouseMove`, `onViewportChange`, `onInit`, `onBeforeDelete`, `onNodesDelete`, `onEdgesDelete`, `onDelete`, `onConnectStart`, `onConnectEnd`, `onReconnectStart`, `onReconnect`, `onReconnectEnd`. See [deleting](/concepts/interaction/#deleting) and [Connections](/concepts/connections/).
 
 `onNodeClick`, `onNodeDoubleClick`, `onNodeContextMenu`, `onNodeMouseEnter` and `onNodeMouseMove` also get a third argument, `{ x, y, region }`: where on the node the pointer is, and the renderer's `hitRegion` name for it. See [which part of a node was clicked](/concepts/interaction/#which-part-of-a-node-was-clicked).
 
@@ -61,6 +76,7 @@ Thoth Flow adds:
 | `onFrame(stats)` | After every drawn frame, with node counts, frame time and the `renderer` in use |
 | `onEdgeControlDrag(drag)` | While a control point from an edge renderer's `controls` is dragged |
 | `onInteractiveChange(interactive)` | When the [controls](/concepts/controls/) lock button is pressed |
+| `onHistoryChange({ canUndo, canRedo })` | When undo or redo becomes available or not. See [Undo and redo](/concepts/history/) |
 
 ## Instance
 
@@ -84,12 +100,22 @@ From `mount()`'s return value, a ref, `onInit`, or `useThothFlow()`:
 | `redraw()` | Draw again after something a renderer's `version()` reads changed |
 | `getStats()` | Last frame's statistics |
 | `getRenderer()` | `"webgl2"`, `"canvas2d"` after a fallback, or `null` before the canvas starts |
+| `setNodes(nodesOrUpdater)` / `setEdges(edgesOrUpdater)` | Replace the data. See [changing data from code](/concepts/nodes-and-edges/#changing-data-from-code) |
+| `addNodes(nodes)` / `addEdges(edges)` | One element or an array |
+| `updateNode(id, partial, { replace })` / `updateNodeData(id, partial, { replace })` | Also `updateEdge` / `updateEdgeData`. `partial` may be a function of the element |
+| `toObject()` | `{ nodes, edges, viewport }` |
+| `undo()` / `redo()` / `canUndo()` / `canRedo()` / `clearHistory()` | With `history` on |
+| `batch(fn)` | Everything `fn` changes is one undo step |
 
-`mount()`'s handle also has `update(options)`, `destroy()`, `element`, `overlay`, `viewportLayer` and `ready`.
+`mount()`'s handle also has `update(options)`, `destroy()`, `element`, `overlay`, `viewportLayer`, `ready` and `attachNodeToolbar(element, options)`.
+
+## Components
+
+Every framework entry exports `ThothFlow`, `ViewportPortal`, `Panel` and `NodeToolbar` (React and Vue also `useThothFlow`). `thoth-flow/element` registers `<thoth-flow>`, `<thoth-flow-panel>` and `<thoth-flow-node-toolbar>`. See [Backgrounds, panels and node toolbars](/concepts/overlays/).
 
 ## Helpers
 
-`applyNodeChanges`, `applyEdgeChanges`, `addEdge`, `parseColor`, `withAlpha`, `measureText`, `fitText`, `wrapText`, `detectGpuSupport`.
+`applyNodeChanges`, `applyEdgeChanges`, `addEdge`, `createPanel`, `panelStyle`, `parseColor`, `withAlpha`, `measureText`, `fitText`, `wrapText`, `detectGpuSupport`.
 
 Graph utilities, with XY Flow's names: `getIncomers`, `getOutgoers`, `getConnectedEdges`, `getNodesBounds`, `getViewportForBounds`, `reconnectEdge`, `isNode`, `isEdge`. They are pure functions over node and edge arrays. `getNodesBounds(nodes, measure?)` uses each node's `width` / `height` unless `measure` supplies a size; on a mounted canvas, `instance.getNodesBounds()` uses the sizes the renderers measured.
 

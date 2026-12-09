@@ -86,6 +86,18 @@ The props have XY Flow's names, but styles are typed values (a `FontSpec`, CSS c
 
 Labels share the machinery of node text: they are drawn only for edges on screen, they are recorded once and replayed until the edge or its selection changes, small text turns into a faint bar, and below `edgeLabelMinZoom` (default `0.3`) they are skipped, like an edge renderer's `decorate` output. A label is drawn before `decorate`, so a renderer can still add badges on top.
 
+## Stacking
+
+By default edges are drawn above background nodes (negative `zIndex`, such as groups) and below every other node. An edge's own `zIndex` moves it: negative draws it below every node, positive above every node. `elevateEdgesOnSelect` raises selected edges the same way. Hit testing follows the drawing order, and SVG export keeps it.
+
+`elevateNodesOnSelect` (default `true`) draws selected and dragged nodes above the others; set it to `false` to keep nodes in their own order.
+
+A diagram where no edge has a `zIndex` keeps the single edge pass of earlier versions, so this costs nothing unless used.
+
+## Hit area
+
+`interactionWidth` on an edge is the width, in px, of the band around its line that reacts to the pointer (default 12). Hit tests first check each edge's cached bounding box, so hovering over a dense diagram only measures the distance to the few edges near the pointer.
+
 ## Hidden edges
 
 `hidden: true` on an edge, or on either of its nodes, takes it off the canvas, out of hit testing, the minimap and exports. Hidden elements are filtered out when the data changes, never in the per-frame loop, so hiding costs nothing while you pan and zoom.

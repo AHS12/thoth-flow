@@ -43,6 +43,8 @@ flow.addEventListener('error', (e) => showFallback(e.detail.error))
 
 Light-DOM children are drawn above the canvas in screen space. Children with `slot="viewport"` are placed in flow coordinates and pan and zoom with the diagram.
 
+`<thoth-flow-panel position="top-right">` pins a child to a side or corner, and `<thoth-flow-node-toolbar node-id="users">` keeps one next to a node while it is selected (attributes `position`, `align`, `offset`, and `visible="true|false"` to override). `isValidConnection`, like `onBeforeDelete`, is a property, not an event. See [Backgrounds, panels and node toolbars](/concepts/overlays/).
+
 ## Angular
 
 Add `CUSTOM_ELEMENTS_SCHEMA` to the component, import `thoth-flow/element` once, and bind properties with `[nodes]="nodes"` and events with `(nodes-change)="onNodesChange($event)"`.

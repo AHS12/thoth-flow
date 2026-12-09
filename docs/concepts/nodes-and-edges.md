@@ -52,7 +52,22 @@ onEdgesChange = (changes) => (edges = applyEdgeChanges(changes, edges))
 onConnect = (connection) => (edges = addEdge(connection, edges))
 ```
 
-Change types are `position`, `dimensions`, `select` and `remove`, with the same fields as in XY Flow.
+Change types are `position`, `dimensions`, `select`, `remove`, `add` and `replace`, with the same fields as in XY Flow.
+
+## Uncontrolled: let the flow keep the data
+
+Leave out `nodes` and `edges` and pass `defaultNodes` / `defaultEdges` instead: the flow then keeps the arrays itself and applies its own changes. Your `onNodesChange` and `onEdgesChange` still run, so you can save or react. Passing `nodes` (or `edges`) later makes them controlled from then on.
+
+## Changing data from code
+
+The instance has XY Flow's data helpers: `setNodes`, `setEdges` (an array or an updater function), `addNodes`, `addEdges`, `updateNode(id, partial)`, `updateNodeData(id, partial)`, `updateEdge`, `updateEdgeData` (each with `{ replace: true }` to replace instead of merge), and `toObject()` for `{ nodes, edges, viewport }`.
+
+They work in both modes. Every call made in the same task is applied together on the next microtask, so a loop of `updateNode` calls rebuilds the canvas once, and the result reaches `onNodesChange` / `onEdgesChange` as `add`, `replace` and `remove` changes. A controlled app that applies changes with `applyNodeChanges` gets them for free; an uncontrolled flow applies them itself.
+
+```ts
+flow.updateNodeData('users', { title: 'Accounts' })
+flow.addEdges({ id: 'e1', source: 'users', target: 'orders' })
+```
 
 ## Replace arrays, do not mutate them
 

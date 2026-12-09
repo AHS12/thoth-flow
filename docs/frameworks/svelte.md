@@ -2,7 +2,7 @@
 title: 'Svelte node editor and diagram component'
 sidebar:
   label: Svelte
-description: "<ThothFlow>, <ViewportPortal> and useThothFlow() for Svelte 5."
+description: "<ThothFlow>, <ViewportPortal>, <Panel>, <NodeToolbar> and useThothFlow() for Svelte 5."
 ---
 
 ```svelte
@@ -35,6 +35,8 @@ Bind it: `<ThothFlow bind:instance={flow} ... />`. It is `null` until the canvas
 ## Children
 
 Children are drawn above the canvas in screen space. Content inside `<ViewportPortal>` is placed in flow coordinates.
+
+`<Panel position="top-right">` pins content to a side or corner, and `<NodeToolbar nodeId="...">` keeps content next to a node while it is selected; both take pointer events. See [Backgrounds, panels and node toolbars](/concepts/overlays/). Use `bind:viewport` for a controlled viewport.
 
 ## SvelteKit
 
