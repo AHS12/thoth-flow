@@ -107,6 +107,11 @@ export interface FlowEdge {
   type?: string | undefined;
   data?: Record<string, unknown> | undefined;
   selected?: boolean | undefined;
+  /**
+   * Drawing layer. Negative: below every node. Positive: above every node. 0 (default):
+   * above background nodes (negative `zIndex`) and below the others.
+   */
+  zIndex?: number | undefined;
   /** Not drawn and not hit-tested. Edges of hidden nodes are hidden as well. */
   hidden?: boolean | undefined;
   /** `false` keeps the Delete key and `deleteElements` from removing the edge. */

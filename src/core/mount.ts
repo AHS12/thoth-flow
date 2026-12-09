@@ -160,6 +160,10 @@ export interface FlowOptions extends FlowCallbacks {
   edgesReconnectable?: boolean | undefined;
   /** How close (px) a press must be to an edge end to pick it up. Default 10. */
   reconnectRadius?: number | undefined;
+  /** Draw selected edges above the nodes. Default false. */
+  elevateEdgesOnSelect?: boolean | undefined;
+  /** Draw selected and dragged nodes above the other nodes. Default true. */
+  elevateNodesOnSelect?: boolean | undefined;
   /**
    * "props" (default) mirrors XY Flow: `node.selected` is the source of truth
    * and `select` changes are emitted. "internal" keeps the selection inside
@@ -267,6 +271,8 @@ export const FLOW_OPTION_KEYS = [
   "connectionLineType",
   "connectOnClick",
   "connectionMode",
+  "elevateEdgesOnSelect",
+  "elevateNodesOnSelect",
   "edgesReconnectable",
   "reconnectRadius",
   "selectionMode",
@@ -355,6 +361,8 @@ const ENGINE_OPTION_KEYS = [
   "connectionLineType",
   "connectOnClick",
   "connectionMode",
+  "elevateEdgesOnSelect",
+  "elevateNodesOnSelect",
   "edgesReconnectable",
   "reconnectRadius",
   "selectionMode",
@@ -516,6 +524,8 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     connectionLineStyle: o.connectionLineStyle ?? null,
     edgesReconnectable: o.edgesReconnectable ?? false,
     reconnectRadius: o.reconnectRadius ?? 10,
+    elevateEdgesOnSelect: o.elevateEdgesOnSelect ?? false,
+    elevateNodesOnSelect: o.elevateNodesOnSelect ?? true,
     nodeExtent: o.nodeExtent ?? null,
     translateExtent: o.translateExtent ?? null,
   });

@@ -280,6 +280,10 @@ export interface EngineOptions {
   edgesReconnectable: boolean;
   /** How close (CSS px) a press must be to an edge end to pick it up. */
   reconnectRadius: number;
+  /** Selected edges are drawn above nodes. */
+  elevateEdgesOnSelect: boolean;
+  /** Selected (and dragged) nodes are drawn above the other nodes. */
+  elevateNodesOnSelect: boolean;
   /** Where the view may go, in flow units. */
   translateExtent: CoordinateExtent | null;
 }
@@ -324,6 +328,8 @@ const DEFAULT_OPTIONS: EngineOptions = {
   connectionLineStyle: null,
   edgesReconnectable: false,
   reconnectRadius: 10,
+  elevateEdgesOnSelect: false,
+  elevateNodesOnSelect: true,
 };
 
 /** A connection being made, by dragging or by clicking two handles. */
@@ -540,6 +546,8 @@ export class Engine {
   /** 1 for a node with `hidden: true`; the index, culling and hit tests skip them. */
   private hiddenFlags = new Uint8Array(0);
   private hiddenCount = 0;
+  /** True when some edge has a non-zero `zIndex`: edges are then drawn in three layers. */
+  private edgeLayers = false;
   /** Edges that can be drawn: not hidden and not attached to a hidden node. Same array as `edges` when nothing is hidden. */
   private drawEdges: readonly FlowEdge[] = [];
 
@@ -664,7 +672,11 @@ export class Engine {
     if (edges === this.edges) return;
     this.edges = edges;
     this.edgeById.clear();
-    for (const edge of edges) this.edgeById.set(edge.id, edge);
+    this.edgeLayers = false;
+    for (const edge of edges) {
+      this.edgeById.set(edge.id, edge);
+      if (edge.zIndex !== undefined && edge.zIndex !== 0) this.edgeLayers = true;
+    }
     this.refreshDrawEdges();
     if (this.edgeCache.size > edges.length * 2 + 64) this.edgeCache.clear();
     if (this.options.selectionMode === "props") {
@@ -868,7 +880,7 @@ export class Engine {
   private orderOf(i: number): number {
     const node = this.nodes[i] as FlowNode;
     const z = node.zIndex ?? 0;
-    const raised = z >= 0 && (this.selNodes.has(node.id) || this.press?.drag?.starts.has(node.id) === true);
+    const raised = z >= 0 && this.options.elevateNodesOnSelect && (this.selNodes.has(node.id) || this.press?.drag?.starts.has(node.id) === true);
     return z + (raised ? 1000 : 0);
   }
 
@@ -1238,12 +1250,13 @@ export class Engine {
     return best;
   }
 
-  private pickEdge(flow: XY): FlowEdge | null {
+  private pickEdge(flow: XY, layer: number | null = null): FlowEdge | null {
     const zoom = this.viewport.zoom;
     let best: FlowEdge | null = null;
     // Distances relative to each edge's own reach, so a wide hit band never beats a closer thin one unfairly.
     let bestScore = 1;
     for (const entry of this.visibleEdges) {
+      if (layer !== null && this.edgeLayer(entry.edge) !== layer) continue;
       const reach = (entry.edge.interactionWidth ?? EDGE_HIT_WIDTH) / 2 / zoom;
       // Box test first: most edges are nowhere near the pointer, and this skips the polyline walk.
       if (flow.x < entry.minX - reach || flow.x > entry.maxX + reach || flow.y < entry.minY - reach || flow.y > entry.maxY + reach) continue;
@@ -1258,6 +1271,11 @@ export class Engine {
 
   /** Node (preferring foreground ones) or, failing that, edge under a point. */
   private pick(flow: XY): { nodeIndex: number; edge: FlowEdge | null } {
+    // Edges drawn above the nodes are hit before them.
+    if (this.layered()) {
+      const top = this.pickEdge(flow, 1);
+      if (top) return { nodeIndex: -1, edge: top };
+    }
     let nodeIndex = this.pickNode(flow);
     let edge: FlowEdge | null = null;
     // Background nodes (negative z, e.g. zones) sit under edges.
@@ -2579,12 +2597,31 @@ export class Engine {
     }
   }
 
-  private emitEdges(): void {
+  /**
+   * Layer of an edge: -1 below every node (negative `zIndex`), 1 above every node
+   * (positive `zIndex`, or selected with `elevateEdgesOnSelect`), 0 between background
+   * nodes and the rest, where all edges go when no edge has a `zIndex`.
+   */
+  private edgeLayer(edge: FlowEdge): number {
+    const z = edge.zIndex ?? 0;
+    if (z < 0) return -1;
+    if (z > 0 || (this.options.elevateEdgesOnSelect && this.selEdges.has(edge.id))) return 1;
+    return 0;
+  }
+
+  /** Whether edges have to be split into layers this frame. */
+  private layered(): boolean {
+    return this.edgeLayers || (this.options.elevateEdgesOnSelect && this.selEdges.size > 0);
+  }
+
+  /** Draws the visible edges of one layer; `null` draws them all (no layers in use). */
+  private emitEdges(layer: number | null): void {
     const s = this.s;
     // The edge whose end is being dragged is shown as the connection line instead.
     const moving = this.press?.mode === "reconnect" ? this.press.reconnect?.edge.id : undefined;
     for (const entry of this.visibleEdges) {
       if (entry.edge.id === moving) continue;
+      if (layer !== null && this.edgeLayer(entry.edge) !== layer) continue;
       const style = this.edgeStyle(entry.edge);
       const pts = entry.geometry.points;
       this.emitPolyline(pts, style.color, style.width, style.strokeDasharray);
@@ -2836,14 +2873,18 @@ export class Engine {
 
     this.collectEdges(x0, y0, x1, y1);
 
+    // Without edge layers this is the single edge pass of earlier versions.
+    const layered = this.layered();
+    if (layered) this.emitEdges(-1);
     let k = 0;
     for (; k < sorted.length; k++) {
       const slot = sorted[k] as number;
       if ((orders[slot] as number) >= 0) break;
       this.emitNode(visible[slot] as number);
     }
-    this.emitEdges();
+    this.emitEdges(layered ? 0 : null);
     for (; k < sorted.length; k++) this.emitNode(visible[sorted[k] as number] as number);
+    if (layered) this.emitEdges(1);
     this.emitEdgeDecorations();
     this.emitInteraction();
 
@@ -2946,6 +2987,8 @@ export class Engine {
       else above += nodeMarkup(i);
     }
     let lines = "";
+    let linesBelow = "";
+    let linesAbove = "";
     let labels = "";
     const savedSelection = this.selEdges;
     this.selEdges = new Set();
@@ -2953,13 +2996,17 @@ export class Engine {
       const entry = this.entryFor(edge);
       if (!entry) continue;
       const style = this.edgeStyle(edge);
-      lines += polylineToSvg(entry.geometry.points, style.color, style.width, style.strokeDasharray);
+      let markup = polylineToSvg(entry.geometry.points, style.color, style.width, style.strokeDasharray);
       for (const m of entry.markers ?? []) {
         const color = m.color ?? style.color;
-        lines += m.closed
+        markup += m.closed
           ? triangleToSvg(m.tipX, m.tipY, m.leftX, m.leftY, m.rightX, m.rightY, color)
           : polylineToSvg(new Float32Array([m.leftX, m.leftY, m.tipX, m.tipY, m.rightX, m.rightY]), color, m.lineWidth ?? style.width);
       }
+      const z = edge.zIndex ?? 0;
+      if (z < 0) linesBelow += markup;
+      else if (z > 0) linesAbove += markup;
+      else lines += markup;
       const renderer = this.edgeRendererOf(edge);
       if (renderer?.decorate || edge.label) {
         const recorder = new Recorder();
@@ -2973,7 +3020,7 @@ export class Engine {
     const background = options.backgroundColor ? `<rect x="${bounds.x - padding}" y="${bounds.y - padding}" width="${width}" height="${height}" fill="${options.backgroundColor}"/>` : "";
     return (
       `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${bounds.x - padding} ${bounds.y - padding} ${width} ${height}">` +
-      background + below + lines + above + labels +
+      background + linesBelow + below + lines + above + linesAbove + labels +
       "</svg>"
     );
   }

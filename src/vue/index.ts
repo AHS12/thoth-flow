@@ -77,6 +77,8 @@ export const ThothFlow = defineComponent({
     /** Edge ends can be dragged to other handles. Default false. */
     edgesReconnectable: flag,
     reconnectRadius: { type: Number, default: undefined },
+    elevateEdgesOnSelect: flag,
+    elevateNodesOnSelect: flag,
     /** A function, not an event, because it answers: whether two handles may be connected. */
     isValidConnection: { type: Function as PropType<(connection: Connection) => boolean>, default: undefined },
     fitView: flag,
