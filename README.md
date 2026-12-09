@@ -135,7 +135,7 @@ Every canvas starts on **WebGL2** (Chrome and Edge 56+, Firefox 51+, Safari 15+)
 | The GPU context is lost and does not come back | Switches to Canvas 2D in place, keeping the viewport and selection, and calls `onFallback` |
 | Neither can start | Calls `onError` |
 
-Nothing in your code changes. Both renderers draw from the same data with the same text atlas, so the picture is the same (exports differ on fewer than 0.2 % of pixels, all anti-aliased edges). The fallback is slower with very large detailed views: on one desktop in Chrome, 10,000 nodes zoomed out took 4.3 ms per frame on WebGL2 and 14.1 ms on Canvas 2D.
+Nothing in your code changes. Both renderers draw from the same data with the same text atlas, so the picture is the same (exports differ on fewer than 0.2 % of pixels, all anti-aliased edges). The fallback is slower with very large views: in the [performance lab](https://thoth-flow.ahs12.xyz/benchmarks/), 10,000 nodes all in view took 4.0 ms per frame on WebGL2 and 14.4 ms on Canvas 2D (0.4.0, one desktop).
 
 ```tsx
 <ThothFlow

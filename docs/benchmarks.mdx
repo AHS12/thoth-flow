@@ -44,11 +44,11 @@ Each row in the tables shows the scenario's most demanding phase: the one with t
 ## What the numbers say
 
 - **One GPU draw call per frame,** at every size: nodes, edges and labels go to the GPU as one instanced draw.
-- **10,000 simple nodes all on screen:** 3.6 ms per frame (p50) on WebGL2, so every frame of the test screen's 165 Hz is drawn. 20,000: 8.3 ms, 115 fps.
-- **5,000 database tables, all in view:** 3.7 ms per frame while panning; dragging 50 of them among 5,000 costs 3.8 ms.
-- **Context loss:** after the GPU context is lost and restored, the full diagram is back in 13 ms, still on WebGL2.
+- **10,000 simple nodes all on screen:** 4.0 ms per frame (p50) on WebGL2, so every frame of the test screen's 165 Hz is drawn. 20,000: 8.0 ms, 121 fps.
+- **5,000 database tables, all in view:** 4.0 ms per frame; dragging 50 of them among 5,000 costs 2.9 ms.
+- **Context loss:** after the GPU context is lost and restored, the full diagram is back in 12 ms, still on WebGL2.
 - **The Canvas 2D fallback** costs 2 to 10 times more CPU per frame, but stays above 60 fps up to 10,000 simple nodes or 5,000 tables, so devices without a GPU still get a usable canvas.
-- **Known weak spot: very many edges all in view.** 100,000 edges on screen at once take 43 ms per frame on WebGL2 (23 fps), because every edge corner is drawn as a short curve. Simplifying edges when zoomed far out is the next engine change this lab will measure.
+- **Known weak spot: very many edges all in view.** 100,000 edges on screen at once take 38 ms per frame on WebGL2 (24 fps), because every edge corner is drawn as a short curve. Simplifying edges when zoomed far out is the next engine change this lab will measure.
 
 ## Run it in your browser
 
@@ -75,4 +75,4 @@ The lab app also runs on its own: `pnpm --filter @examples/lab dev` and open it,
 - **Draw calls are the GPU story.** WebGL2 draws every node, edge and label of a frame in one instanced call. The Canvas 2D fallback issues one operation per primitive, which is why it costs more CPU.
 - **Memory is the JS heap only**, and includes the generated dataset. GPU buffers and the text atlas live outside it.
 - **CPU near 100 % in the idle phase is by design:** that phase forces a full redraw every frame. A real idle canvas draws nothing until something changes.
-- **Results differ between machines.** That is the point of publishing the lab: run it on yours.
+- **Results differ between machines, and between runs on a busy machine.** A phase in which the browser paused the page (a locked screen, a minimised window) is measured again. Close other heavy work while it runs. That is the point of publishing the lab: run it on yours.

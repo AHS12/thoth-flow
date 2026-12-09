@@ -61,4 +61,4 @@ const gpu = detectGpuSupport()
 // { available: boolean, reason: 'ok' | 'no-webgl2' | 'software-renderer', renderer: string }
 ```
 
-ThothBlueprint uses this to choose between Thoth Flow and its XY Flow canvas. With the Canvas 2D fallback, you do not have to: Thoth Flow renders either way.
+Use it to warn users or log the device's GPU. You do not need it to decide whether to render: with the Canvas 2D fallback, Thoth Flow draws either way.
