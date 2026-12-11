@@ -79,4 +79,4 @@ The full list is in [Differences from React Flow](/reference/xy-flow-differences
 4. Replace `<MiniMap />` and `<Controls />` children with the `minimap` and `controls` props.
 5. Move HTML that floated over nodes (toolbars, popovers) into a `<ViewportPortal>`.
 
-[ThothBlueprint](https://github.com/AHS12/thoth-blueprint), a database diagram editor, made this move: its schemas with 5,000 tables now pan and zoom smoothly.
+[ThothBlueprint](https://thoth-blueprint.ahs12.xyz/), a database diagram editor, made this move: its schemas with 5,000 tables now pan and zoom smoothly.

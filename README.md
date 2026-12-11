@@ -11,7 +11,7 @@
   <a href="https://github.com/AHS12/thoth-flow/actions/workflows/ci.yml"><img src="https://github.com/AHS12/thoth-flow/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/npm/types/thoth-flow?color=5847e8" alt="TypeScript types included">
   <a href="https://github.com/AHS12/thoth-flow/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/thoth-flow?color=5847e8" alt="MIT license"></a>
-  <a href="https://github.com/AHS12/thoth-blueprint"><img src="https://img.shields.io/badge/used%20by-ThothBlueprint-0d2c4e?logo=github" alt="Used by ThothBlueprint"></a>
+  <a href="https://thoth-blueprint.ahs12.xyz/"><img src="https://img.shields.io/badge/used%20by-ThothBlueprint-0d2c4e" alt="Used by ThothBlueprint"></a>
 </p>
 
 <p align="center">
@@ -52,10 +52,10 @@ Coming from React Flow? Your nodes, edges and `applyNodeChanges` handlers carry 
 <table>
   <tr>
     <td width="72" align="center">
-      <a href="https://github.com/AHS12/thoth-blueprint"><img src="https://raw.githubusercontent.com/AHS12/thoth-blueprint/refs/heads/main/public/ThothBlueprint-icon.svg" width="56" height="56" alt="ThothBlueprint logo"></a>
+      <a href="https://thoth-blueprint.ahs12.xyz/"><img src="https://raw.githubusercontent.com/AHS12/thoth-blueprint/refs/heads/main/public/ThothBlueprint-icon.svg" width="56" height="56" alt="ThothBlueprint logo"></a>
     </td>
     <td>
-      <a href="https://github.com/AHS12/thoth-blueprint"><b>ThothBlueprint</b></a>: the offline-first database diagram editor Thoth Flow was built for.
+      <a href="https://thoth-blueprint.ahs12.xyz/"><b>ThothBlueprint</b></a>: the offline-first database diagram editor Thoth Flow was built for (<a href="https://github.com/AHS12/thoth-blueprint">source</a>).
       Every diagram is drawn with Thoth Flow, and 5,000-table schemas pan and zoom smoothly.
     </td>
   </tr>

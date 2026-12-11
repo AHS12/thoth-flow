@@ -11,7 +11,7 @@ It is built for the GPU, and does not depend on one: where WebGL2 is unavailable
 
 ## Used in production by ThothBlueprint
 
-Thoth Flow was built for, and is battle-tested in, [ThothBlueprint](https://github.com/AHS12/thoth-blueprint), an open-source, offline-first database diagram editor. ThothBlueprint draws every diagram with Thoth Flow, and schemas with 5,000 tables pan and zoom smoothly in it.
+Thoth Flow was built for, and is battle-tested in, [ThothBlueprint](https://thoth-blueprint.ahs12.xyz/), an open-source ([source on GitHub](https://github.com/AHS12/thoth-blueprint)), offline-first database diagram editor. ThothBlueprint draws every diagram with Thoth Flow, and schemas with 5,000 tables pan and zoom smoothly in it.
 
 Using Thoth Flow in your project? [Open a pull request](https://github.com/AHS12/thoth-flow/edit/main/README.md) to add it to the README's "Used by" list.
 
