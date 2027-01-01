@@ -1,10 +1,11 @@
 /**
  * One small board per drawing feature: painter paths and pictures, hover and zoom
- * level, custom edge routes, and edge spacing. Every framework example shows the same
+ * level, custom edge routes, edge spacing, and hand drawing. Every framework example shows the same
  * boards (`?feature=shapes`), so the wrappers can be compared, on both renderers
  * (`&renderer=canvas2d`).
  */
-import type { EdgeControlDrag, EdgeRenderers, EdgeSpacing, FlowEdge, FlowNode, NodeRenderers } from "thoth-flow";
+import type { DrawingOptions, EdgeControlDrag, EdgeRenderers, EdgeSpacing, FlowEdge, FlowNode, NodeRenderers } from "thoth-flow";
+import { drawBoard } from "./draw";
 import { imagesBoard } from "./images";
 import { routeCalls, routesBoard } from "./routes";
 import { drawCounts, shapesBoard } from "./shapes";
@@ -23,11 +24,13 @@ export interface FeatureBoard {
   edgeTypes: EdgeRenderers;
   /** Variations of `edgeSpacing` to switch between; the first is shown at the start. */
   spacings?: readonly { label: string; value: EdgeSpacing | undefined }[];
+  /** Values of `drawing` to switch between; the first is on at the start. */
+  tools?: readonly { label: string; value: DrawingOptions | null }[];
   /** Applies a dragged control point to the edges. */
   onEdgeControlDrag?(drag: EdgeControlDrag, edges: readonly FlowEdge[]): FlowEdge[];
 }
 
-export const FEATURES: readonly FeatureBoard[] = [shapesBoard, imagesBoard, statesBoard, routesBoard, spacingBoard];
+export const FEATURES: readonly FeatureBoard[] = [shapesBoard, imagesBoard, statesBoard, routesBoard, spacingBoard, drawBoard];
 
 export const featureById = (id: string | null): FeatureBoard => FEATURES.find((f) => f.id === id) ?? shapesBoard;
 

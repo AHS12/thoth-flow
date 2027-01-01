@@ -45,5 +45,6 @@ export {
   straightGeometry,
   type RouteInput,
 } from "./path";
+export { strokeRenderer, strokeToNode } from "./drawing";
 export { detectGpuSupport, type GpuSupport } from "./support";
 export type * from "./types";

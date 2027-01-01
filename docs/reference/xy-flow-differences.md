@@ -32,6 +32,7 @@ Every built-in edge path XY Flow has: `bezier`, `simplebezier`, `smoothstep`, `s
 - **`edgesReconnectable` is off by default**, so existing apps see no change; XY Flow enables it whenever `onReconnect` is set.
 - **Edge `zIndex` works in layers:** negative below every node, positive above every node.
 - **Undo and redo are built in** (`history`, off by default). See [Undo and redo](/concepts/history/).
+- **Drawing by hand is built in** (`drawing`, off by default), with an eraser. XY Flow has examples to copy. See [Drawing by hand](/concepts/drawing/).
 - **Custom edge paths are points, not SVG strings:** a renderer's `route` returns the bends, where XY Flow has you build a path in a custom edge component. See [Your own route](/concepts/edges/#your-own-route).
 - **Floating edges are built in:** `ends: "floating"` on an edge renderer. XY Flow shows them as an example to copy.
 - **`edgeSpacing`** separates parallel edges, spreads edges along a node's side and routes around nodes (Thoth Flow only).

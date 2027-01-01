@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { applyEdgeChanges, applyNodeChanges, type EdgeChange, type EdgeControlDrag, type FlowInstance, type NodeChange, type RendererKind } from "thoth-flow";
+import { applyEdgeChanges, applyNodeChanges, strokeToNode, type EdgeChange, type EdgeControlDrag, type FlowInstance, type NodeChange, type RendererKind, type Stroke } from "thoth-flow";
 import { ThothFlow } from "thoth-flow/react";
 import type { FeatureBoard } from "@examples/shared/features";
 
@@ -9,6 +9,8 @@ export function Features({ board, renderer }: { board: FeatureBoard; renderer: R
   const [nodes, setNodes] = useState(initial.nodes);
   const [edges, setEdges] = useState(initial.edges);
   const [message, setMessage] = useState("");
+  const [tool, setTool] = useState(board.tools?.[0]?.value);
+  const onDraw = useCallback((stroke: Stroke) => setNodes((ns) => [...ns, strokeToNode(stroke)]), []);
   const onNodesChange = useCallback((changes: NodeChange[]) => setNodes((ns) => applyNodeChanges(changes, ns)), []);
   const onEdgesChange = useCallback((changes: EdgeChange[]) => setEdges((es) => applyEdgeChanges(changes, es)), []);
   const onEdgeControlDrag = useCallback((drag: EdgeControlDrag) => setEdges((es) => board.onEdgeControlDrag?.(drag, es) ?? es), [board]);
@@ -16,6 +18,11 @@ export function Features({ board, renderer }: { board: FeatureBoard; renderer: R
     <div className="layout">
       <div className="toolbar">
         <strong>Thoth Flow · React · {board.label}</strong>
+        {board.tools?.map(({ label, value }) => (
+          <button key={label} aria-pressed={tool === value} onClick={() => setTool(value)}>
+            {label}
+          </button>
+        ))}
         <span className="stats">{message}</span>
       </div>
       <div className="canvas">
@@ -25,7 +32,10 @@ export function Features({ board, renderer }: { board: FeatureBoard; renderer: R
           nodeTypes={board.nodeTypes}
           edgeTypes={board.edgeTypes}
           edgeSpacing={board.spacings?.[0]?.value}
+          drawing={tool}
+          history={board.tools !== undefined}
           renderer={renderer}
+          onDraw={onDraw}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onEdgeControlDrag={onEdgeControlDrag}

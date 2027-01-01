@@ -60,6 +60,7 @@ const EVENTS = {
   onEdgeMouseLeave: ["edge-mouse-leave", ["event", "edge"]],
   onEdgeContextMenu: ["edge-context-menu", ["event", "edge"]],
   onEdgeControlDrag: ["edge-control-drag", ["drag"]],
+  onDraw: ["draw", ["stroke"]],
   onPaneClick: ["pane-click", ["event"]],
   onPaneContextMenu: ["pane-context-menu", ["event"]],
   onPaneMouseMove: ["pane-mouse-move", ["event"]],

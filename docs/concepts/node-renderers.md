@@ -86,7 +86,7 @@ const shape: NodeRenderer<ShapeNode> = {
 
 Every path command works (`M L H V C S Q T A Z`, absolute and relative). Curves are drawn from the geometry, not from a picture of it, so shapes stay sharp at any zoom. Very thin lines fade instead of disappearing when you zoom out, as edges do.
 
-A freehand drawing is the same call without a `viewBox`:
+To let users draw, see [Drawing by hand](/concepts/drawing/). To show a drawing you already have, it is the same call without a `viewBox`:
 
 ```ts
 const ink: NodeRenderer<InkNode> = {
@@ -197,6 +197,8 @@ Exports are drawn without hover, at `lod` 0.
 | `resize(node, state)` | Return a spec to make a selected node resizable |
 | `rotation(node)` | Rotation in degrees about the node's centre |
 | `hitRegion(node, x, y)` | Names the part under the pointer, passed to the hover, click, double-click and context-menu callbacks |
+| `hitTest(node, x, y, tolerance)` | Whether a point is on the node, for nodes that do not fill their box. Without it the whole box counts |
+| `erasable` | `true` lets the [eraser](/concepts/drawing/#eraser) remove these nodes |
 
 ## Edges
 

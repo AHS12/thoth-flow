@@ -76,7 +76,7 @@ export default defineConfig({
         },
         {
           label: 'Concepts',
-          items: ['concepts/nodes-and-edges', 'concepts/node-renderers', 'concepts/edges', 'concepts/connections', 'concepts/interaction', 'concepts/limits', 'concepts/history', 'concepts/overlays', 'concepts/minimap', 'concepts/controls', 'concepts/gpu-fallback'],
+          items: ['concepts/nodes-and-edges', 'concepts/node-renderers', 'concepts/edges', 'concepts/connections', 'concepts/interaction', 'concepts/drawing', 'concepts/limits', 'concepts/history', 'concepts/overlays', 'concepts/minimap', 'concepts/controls', 'concepts/gpu-fallback'],
         },
         {
           label: 'Frameworks',

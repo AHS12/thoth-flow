@@ -18,6 +18,7 @@ import type {
   Connection,
   ConnectionLineStyle,
   CoordinateExtent,
+  DrawingOptions,
   EdgePathType,
   FinalConnectionState,
   OnConnectStartParams,
@@ -36,6 +37,7 @@ import type {
   OnBeforeDelete,
   RendererKind,
   SelectionParams,
+  Stroke,
   Viewport,
 } from "./types";
 
@@ -78,6 +80,8 @@ export interface FlowCallbacks {
   onEdgeContextMenu?: ((event: MouseEvent, edge: FlowEdge) => void) | undefined;
   /** Drag of a control point declared by an edge renderer's `controls`. */
   onEdgeControlDrag?: ((drag: EdgeControlDrag) => void) | undefined;
+  /** A stroke drawn with the pen of the `drawing` option: add it with `strokeToNode`, or make your own node. */
+  onDraw?: ((stroke: Stroke) => void) | undefined;
   onPaneClick?: ((event: MouseEvent) => void) | undefined;
   onPaneContextMenu?: ((event: MouseEvent) => void) | undefined;
   onPaneMouseMove?: ((event: MouseEvent) => void) | undefined;
@@ -238,6 +242,12 @@ export interface FlowOptions extends FlowCallbacks {
    */
   edgeSpacing?: EdgeSpacing | undefined;
   /**
+   * Draw on the canvas by hand with a mouse, pen or finger, or erase. Off (null) by default.
+   * While it is on, dragging draws instead of panning or moving nodes; Space, the middle
+   * button, the wheel and two fingers still move the view. A Thoth Flow extension.
+   */
+  drawing?: DrawingOptions | null | undefined;
+  /**
    * Pattern behind the canvas: dots (default), lines or crosses; pass an array to stack
    * several (for example a fine and a coarse grid). `null` or omitted draws none.
    */
@@ -335,6 +345,7 @@ export const FLOW_OPTION_KEYS = [
   "deleteKeyCode",
   "edgeLabelMinZoom",
   "edgeSpacing",
+  "drawing",
   "background",
   "minimap",
   "controls",
@@ -366,6 +377,7 @@ export const FLOW_CALLBACK_KEYS = [
   "onEdgeMouseLeave",
   "onEdgeContextMenu",
   "onEdgeControlDrag",
+  "onDraw",
   "onPaneClick",
   "onPaneContextMenu",
   "onPaneMouseMove",
@@ -430,6 +442,7 @@ const ENGINE_OPTION_KEYS = [
   "deleteKeyCode",
   "edgeLabelMinZoom",
   "edgeSpacing",
+  "drawing",
 ] as const satisfies readonly (keyof FlowOptions)[];
 
 function toError(error: unknown): Error {
@@ -571,6 +584,7 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     nodeExtent: o.nodeExtent ?? null,
     translateExtent: o.translateExtent ?? null,
     edgeSpacing: spacingOptions(o.edgeSpacing),
+    drawing: locked ? null : (o.drawing ?? null),
   });
 
   const callbacks: EngineCallbacks = {
@@ -613,6 +627,8 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     onEdgeMouseLeave: (event, edge) => p().onEdgeMouseLeave?.(event, edge),
     onEdgeContextMenu: (event, edge) => p().onEdgeContextMenu?.(event, edge),
     onEdgeControlDrag: (drag) => p().onEdgeControlDrag?.(drag),
+    onDraw: (stroke) => p().onDraw?.(stroke),
+    onStep: () => history?.step(),
     onPaneClick: (event) => p().onPaneClick?.(event),
     onPaneContextMenu: (event) => p().onPaneContextMenu?.(event),
     onPaneMouseMove: (event) => p().onPaneMouseMove?.(event),

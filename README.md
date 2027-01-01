@@ -42,6 +42,7 @@ Coming from React Flow? Your nodes, edges and `applyNodeChanges` handlers carry 
 - **Shapes and pictures:** any SVG path and any image inside a node, sharp at every zoom and included in PNG and SVG exports.
 - **Editing built in:** auto-pan near the edge while dragging, Delete key with `onBeforeDelete` to confirm or cancel, configurable modifier keys, trackpad panning, drag handles, partial box selection.
 - **Connections:** `isValidConnection`, click to connect, loose mode, edge reconnection, styled connection line.
+- **Drawing by hand:** a pen and an eraser for mouse, pen and touch, with pressure and smoothing; lines are ordinary nodes.
 - **Undo and redo:** opt-in with one option; records every content change, stores only what changed.
 - **Limits:** keep nodes inside an area or on screen (`nodeExtent: "viewport"`), keep the view inside an area.
 - **Minimap, controls, panels and node toolbars;** dot, line and cross backgrounds.
