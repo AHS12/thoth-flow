@@ -37,6 +37,7 @@ import {
   type OnConnectStartParams,
   type ControlsOptions,
   type DeleteElements,
+  type DrawingOptions,
   type EdgeChange,
   type EdgeControlDrag,
   type EdgeRenderers,
@@ -57,6 +58,7 @@ import {
   type OnBeforeDelete,
   type RendererKind,
   type SelectionParams,
+  type Stroke,
   type Viewport,
 } from "thoth-flow";
 
@@ -136,6 +138,8 @@ export const ThothFlow = defineComponent({
     edgeLabelMinZoom: { type: Number, default: undefined },
     /** `{ parallel, distribute, nodeClearance }`: keeps edges apart. Off by default. */
     edgeSpacing: { type: Object as PropType<EdgeSpacing>, default: undefined },
+    /** Draw by hand, or erase: `{ tool, color, width, ... }`. Off by default; see `@draw`. */
+    drawing: { type: Object as PropType<DrawingOptions | null>, default: undefined },
     /**
      * A function, not an event, because it answers: return `false` to cancel a delete,
      * `true` to go ahead, or the subset to delete. May return a promise.
@@ -167,6 +171,7 @@ export const ThothFlow = defineComponent({
     edgeMouseLeave: (_event: MouseEvent, _edge: FlowEdge) => true,
     edgeContextMenu: (_event: MouseEvent, _edge: FlowEdge) => true,
     edgeControlDrag: (_drag: EdgeControlDrag) => true,
+    draw: (_stroke: Stroke) => true,
     paneClick: (_event: MouseEvent) => true,
     paneContextMenu: (_event: MouseEvent) => true,
     paneMouseMove: (_event: MouseEvent) => true,
@@ -223,6 +228,7 @@ export const ThothFlow = defineComponent({
         onEdgeMouseLeave: (event, edge) => emit("edgeMouseLeave", event, edge),
         onEdgeContextMenu: (event, edge) => emit("edgeContextMenu", event, edge),
         onEdgeControlDrag: (drag) => emit("edgeControlDrag", drag),
+        onDraw: (stroke) => emit("draw", stroke),
         onPaneClick: (event) => emit("paneClick", event),
         onPaneContextMenu: (event) => emit("paneContextMenu", event),
         onPaneMouseMove: (event) => emit("paneMouseMove", event),

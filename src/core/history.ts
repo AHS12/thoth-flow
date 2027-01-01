@@ -171,6 +171,11 @@ export class History {
     }
   }
 
+  /** What comes next is a step of its own, however soon it follows. */
+  step(): void {
+    if (this.holds === 0) this.close();
+  }
+
   destroy(): void {
     this.cancelTimer();
   }

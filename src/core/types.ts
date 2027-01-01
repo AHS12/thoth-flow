@@ -444,6 +444,67 @@ export interface NodeRenderer<N extends FlowNode = FlowNode> {
   resize?(node: N, state: NodeDrawState): ResizeSpec | null;
   /** Names the part of the node at a point (node-local coordinates), for hover UI. */
   hitRegion?(node: N, x: number, y: number): string | null;
+  /**
+   * Whether a point (node-local coordinates) is on the node, for nodes that do not fill their
+   * box: elsewhere the pointer reaches what lies behind. `tolerance` is how far off still
+   * counts, in flow units. Omit it and the whole box counts.
+   */
+  hitTest?(node: N, x: number, y: number, tolerance: number): boolean;
+  /** The eraser (`drawing: { tool: "eraser" }`) removes these nodes. Default false. */
+  erasable?: boolean;
+}
+
+/** A point of a stroke: x, y, and for a pen the pressure from 0 to 1. */
+export type StrokePoint = readonly [x: number, y: number, pressure?: number];
+
+/** A line drawn by hand, as `onDraw` reports it. */
+export interface Stroke {
+  /** In flow units. */
+  points: StrokePoint[];
+  color: ColorInput;
+  /** In flow units. */
+  width: number;
+  opacity: number;
+  /** "mouse", "pen" or "touch". */
+  pointerType: string;
+}
+
+/** Data of the nodes made by `strokeToNode`. Plain JSON. */
+export interface StrokeData extends Record<string, unknown> {
+  /** Relative to the node's corner, at the size it was drawn. */
+  points: readonly StrokePoint[];
+  size: readonly [width: number, height: number];
+  color: ColorInput;
+  width: number;
+  opacity: number;
+}
+
+export type StrokeNode = FlowNode & { data: StrokeData };
+
+/** Hand drawing on the canvas (the `drawing` option). */
+export interface DrawingOptions {
+  /**
+   * "pen" (default) draws and reports each stroke to `onDraw`. "eraser" removes the nodes and
+   * edges it touches whose renderer is `erasable`.
+   */
+  tool?: "pen" | "eraser" | undefined;
+  /** Default "#1e293b". */
+  color?: ColorInput | undefined;
+  /** Line width in flow units. Default 3. */
+  width?: number | undefined;
+  /** 0 to 1. Default 1. */
+  opacity?: number | undefined;
+  /** How much shaking is evened out, 0 to 1. Default 0.5. */
+  smoothing?: number | undefined;
+  /** Vary the width with the pressure of a pen. Default true. */
+  pressure?: boolean | undefined;
+  /** Diameter of the eraser in screen pixels. Default 16. */
+  eraserSize?: number | undefined;
+  /**
+   * What may draw. Default all: `["mouse", "pen", "touch"]`. Anything left out moves the view
+   * instead, so `["pen", "mouse"]` lets a hand rest on the screen.
+   */
+  pointers?: readonly ("mouse" | "pen" | "touch")[] | undefined;
 }
 
 export interface EdgeGeometry {
@@ -527,6 +588,8 @@ export interface EdgeSpacing {
 }
 
 export interface EdgeRenderer<E extends FlowEdge = FlowEdge> {
+  /** The eraser (`drawing: { tool: "eraser" }`) removes these edges. Default false. */
+  erasable?: boolean;
   style(edge: E, state: EdgeDrawState): EdgeStyle;
   /** Shape of the path. Default "smoothstep". */
   path?: EdgePathType | ((edge: E) => EdgePathType);
