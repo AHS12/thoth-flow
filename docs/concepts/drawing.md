@@ -40,7 +40,7 @@ In Vue it is `:drawing` and `@draw`, in Svelte `drawing` and `onDraw`, and on `<
 ## Moving around while drawing
 
 - Space and drag, the middle button and the wheel work as always.
-- Two fingers pinch and pan. A second finger that lands later is taken for a resting hand, and the line goes on.
+- Two fingers pinch and pan. A second finger that lands later is taken for a resting hand, and the line goes on. A pen goes before a hand that touched first.
 - With `pointers: ['pen', 'mouse']` one finger pans and only the pen draws, which suits tablets.
 - Escape gives up the line being drawn.
 

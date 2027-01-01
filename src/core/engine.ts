@@ -619,8 +619,8 @@ interface Press {
   /** The handle pressed while a click-to-connect was waiting for its second handle. */
   connectEnd?: { nodeId: string; handle: HandleDef };
   box?: { x: number; y: number };
-  /** The pen or eraser at work. */
-  sketch?: { started: number; touch: boolean; last: XY; build?: StrokeBuilder; stroke?: Omit<Stroke, "points"> };
+  /** The pen or eraser at work. `nodes` and `edges` are what this sweep of the eraser touched. */
+  sketch?: { started: number; touch: boolean; last: XY; build?: StrokeBuilder; stroke?: Omit<Stroke, "points">; nodes: string[]; edges: string[] };
 }
 
 /** Thrown by the Engine constructor when WebGL2 is not available; `mount()` then falls back to Canvas 2D. */
@@ -855,7 +855,7 @@ export class Engine {
     if (mode !== "drag" && mode !== "resize") this.clearOverrides();
     this.rebuildIndex();
     if (this.preview?.busy) this.previewDone = true;
-    this.settleErased();
+    for (const id of this.erasedNodes) if (!this.nodeIndex.has(id)) this.erasedNodes.delete(id);
     if (this.options.selectionMode === "props") {
       this.selNodes.clear();
       for (const node of nodes) if (node.selected) this.selNodes.add(node.id);
@@ -874,7 +874,7 @@ export class Engine {
       if (edge.zIndex !== undefined && edge.zIndex !== 0) this.edgeLayers = true;
     }
     this.refreshDrawEdges();
-    this.settleErased();
+    for (const id of this.erasedEdges) if (!this.edgeById.has(id)) this.erasedEdges.delete(id);
     if (this.edgeCache.size > edges.length * 2 + 64) this.edgeCache.clear();
     if (this.options.selectionMode === "props") {
       this.selEdges.clear();
@@ -1764,7 +1764,6 @@ export class Engine {
   /** Touched by the eraser: not drawn while the app removes them. */
   private erasedNodes = new Set<string>();
   private erasedEdges = new Set<string>();
-  private eraseTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** What a press does with the `drawing` option on: draw, erase, or move the view. Null: as without it. */
   private drawingMode(event: PointerEvent): "draw" | "erase" | "pan" | null {
@@ -1777,10 +1776,12 @@ export class Engine {
 
   private startSketch(press: Press, event: PointerEvent): void {
     const o = this.options.drawing as DrawingOptions;
-    const sketch: NonNullable<Press["sketch"]> = { started: performance.now(), touch: event.pointerType === "touch", last: press.startFlow };
+    const sketch: NonNullable<Press["sketch"]> = { started: performance.now(), touch: event.pointerType === "touch", last: press.startFlow, nodes: [], edges: [] };
     press.sketch = sketch;
+    // A hand that was resting on the screen must not move the view under the pen.
+    this.pinch = null;
     if (press.mode === "erase") {
-      this.eraseAlong(sketch.last, sketch.last);
+      this.eraseAlong(sketch, sketch.last);
       return;
     }
     const pressure = event.pointerType === "pen" && o.pressure !== false;
@@ -1799,7 +1800,7 @@ export class Engine {
     const rect = this.canvas.getBoundingClientRect();
     for (const e of all.length > 0 ? all : [event]) {
       const flow = this.localToFlow(e.clientX - rect.left, e.clientY - rect.top);
-      if (!sketch.build) this.eraseAlong(sketch.last, flow);
+      if (!sketch.build) this.eraseAlong(sketch, flow);
       // Lifting the pen reports no pressure; the line keeps what it had.
       else if (event.type === "pointermove") sketch.build.add(flow.x, flow.y, e.pressure);
       sketch.last = flow;
@@ -1817,38 +1818,43 @@ export class Engine {
       this.callbacks.onDraw?.(stroke);
       return;
     }
-    const nodes = [...this.erasedNodes].map((id) => ({ id }));
-    const edges = [...this.erasedEdges].map((id) => ({ id }));
-    if (nodes.length === 0 && edges.length === 0) return;
+    if (sketch.nodes.length === 0 && sketch.edges.length === 0) return;
     this.callbacks.onStep?.();
-    void this.deleteElements({ nodes, edges }).then(({ deletedNodes, deletedEdges }) => {
-      // `onBeforeDelete` may have kept some: show those again.
-      const gone = new Set([...deletedNodes, ...deletedEdges].map((e) => e.id));
-      for (const { id } of nodes) if (!gone.has(id)) this.erasedNodes.delete(id);
-      for (const { id } of edges) if (!gone.has(id)) this.erasedEdges.delete(id);
-      if (this.destroyed) return;
-      this.requestRender();
-      if (this.eraseTimer) clearTimeout(this.eraseTimer);
-      // An app that ignores the change keeps its nodes.
-      this.eraseTimer = setTimeout(() => this.settleErased(), 300);
-    });
+    void this.removeErased(sketch.nodes, sketch.edges);
   }
 
-  private settleErased(): void {
-    if ((this.erasedNodes.size === 0 && this.erasedEdges.size === 0) || this.press?.mode === "erase") return;
-    this.erasedNodes.clear();
-    this.erasedEdges.clear();
-    this.requestRender();
+  /** Asks for the removal of what one sweep touched, and shows again whatever stays. */
+  private async removeErased(nodes: string[], edges: string[]): Promise<void> {
+    let goneNodes = new Set<string>();
+    let goneEdges = new Set<string>();
+    try {
+      const { deletedNodes, deletedEdges } = await this.deleteElements({ nodes: nodes.map((id) => ({ id })), edges: edges.map((id) => ({ id })) });
+      goneNodes = new Set(deletedNodes.map((node) => node.id));
+      goneEdges = new Set(deletedEdges.map((edge) => edge.id));
+    } finally {
+      // Refused by `onBeforeDelete`, or it failed.
+      this.showErased(nodes.filter((id) => !goneNodes.has(id)), edges.filter((id) => !goneEdges.has(id)));
+    }
+    // An app that ignores the change keeps its nodes.
+    setTimeout(() => this.showErased(nodes, edges), 300);
   }
 
-  /** Marks what the eraser touches on its way from `a` to `b`. */
-  private eraseAlong(a: XY, b: XY): void {
+  private showErased(nodes: readonly string[], edges: readonly string[]): void {
+    let changed = false;
+    for (const id of nodes) changed = this.erasedNodes.delete(id) || changed;
+    for (const id of edges) changed = this.erasedEdges.delete(id) || changed;
+    if (changed) this.requestRender();
+  }
+
+  /** Marks what the eraser touches on its way to `b`. */
+  private eraseAlong(sketch: NonNullable<Press["sketch"]>, b: XY): void {
+    const a = sketch.last;
     const radius = (this.options.drawing?.eraserSize ?? 16) / 2 / this.viewport.zoom;
     const steps = Math.min(400, Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (radius / 2))));
     const at = (k: number): XY => ({ x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps });
     const hits: number[] = [];
     this.query(Math.min(a.x, b.x) - radius, Math.min(a.y, b.y) - radius, Math.max(a.x, b.x) + radius, Math.max(a.y, b.y) + radius, hits);
-    const before = this.erasedNodes.size + this.erasedEdges.size;
+    const before = sketch.nodes.length + sketch.edges.length;
     for (const i of hits) {
       const node = this.nodes[i] as FlowNode;
       if (!this.rendererOf(node)?.erasable || node.deletable === false || this.erasedNodes.has(node.id)) continue;
@@ -1860,6 +1866,7 @@ export class Engine {
         const dy = Math.max(y - p.y, 0, p.y - y - this.nodeH(i));
         if (dx * dx + dy * dy > radius * radius || !this.onNode(i, p, radius)) continue;
         this.erasedNodes.add(node.id);
+        sketch.nodes.push(node.id);
         break;
       }
     }
@@ -1872,16 +1879,25 @@ export class Engine {
         if (p.x < entry.minX - reach || p.x > entry.maxX + reach || p.y < entry.minY - reach || p.y > entry.maxY + reach) continue;
         if (distanceToPolylineSq(entry.geometry.points, p.x, p.y) > reach * reach) continue;
         this.erasedEdges.add(edge.id);
+        sketch.edges.push(edge.id);
         break;
       }
     }
-    if (this.erasedNodes.size + this.erasedEdges.size > before) this.requestRender();
+    if (sketch.nodes.length + sketch.edges.length > before) this.requestRender();
   }
 
   private onPointerDown = (event: PointerEvent): void => {
     const busy = this.press?.sketch;
-    // One line at a time: only a second finger right after the first takes over, to pinch.
-    if (busy && !(busy.touch && event.pointerType === "touch" && performance.now() - busy.started < PINCH_GRACE_MS)) return;
+    if (busy) {
+      // One line at a time, but a second finger right after the first pinches, and a pen goes
+      // before the hand that touched first. The same pointer again: its release never came.
+      const pinches = busy.touch && event.pointerType === "touch" && performance.now() - busy.started < PINCH_GRACE_MS;
+      const pen = busy.touch && event.pointerType === "pen";
+      if (!pinches && !pen && this.press?.pointerId !== event.pointerId) return;
+      this.cancelPress();
+    }
+    // A third finger on the screen does not draw.
+    if (this.pinch && this.options.drawing && event.pointerType === "touch") return;
     if (event.pointerType === "touch") {
       this.touches.set(event.pointerId, this.local(event));
       if (this.touches.size === 2) {
@@ -2245,7 +2261,7 @@ export class Engine {
     this.stopAutoPan();
     if (press.mode === "drag" || press.mode === "resize") this.clearOverrides();
     if (press.mode === "draw") this.preview?.cancel();
-    if (press.mode === "erase") this.settleErased();
+    if (press.mode === "erase" && press.sketch) this.showErased(press.sketch.nodes, press.sketch.edges);
     this.canvas.style.cursor = drawingCursor(this.options.drawing);
     this.requestRender();
   }
@@ -4108,7 +4124,6 @@ export class Engine {
     cancelAnimationFrame(this.animation);
     if (this.settleTimer) clearTimeout(this.settleTimer);
     if (this.sweepTimer) clearTimeout(this.sweepTimer);
-    if (this.eraseTimer) clearTimeout(this.eraseTimer);
     this.preview?.destroy();
     this.images.destroy();
     this.resizeObserver.disconnect();
