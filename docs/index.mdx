@@ -66,6 +66,9 @@ import { Card, CardGrid, LinkCard, Steps, Tabs, TabItem } from '@astrojs/starlig
     <Card title="Shapes and pictures" icon="star">
       Any SVG path, sharp at every zoom, and any image inside a node. Both are part of the PNG and SVG exports.
     </Card>
+    <Card title="Draw by hand" icon="pen">
+      Pen, mouse or finger, with pen pressure and an eraser. Every line is a node you can move, resize and undo.
+    </Card>
     <Card title="Edges that find their way" icon="seti:pipeline">
       Smooth step, step, straight, bezier or your own route, with labels, arrowheads, draggable bends and space between lines.
     </Card>
@@ -83,6 +86,9 @@ import { Card, CardGrid, LinkCard, Steps, Tabs, TabItem } from '@astrojs/starlig
     </Card>
     <Card title="Export built in" icon="document">
       `toPng()` and `toSvg()` export the whole diagram, not just what is on screen, from the same drawing the canvas uses.
+    </Card>
+    <Card title="Detail that follows the zoom" icon="magnifier">
+      A node can draw less when it is far away and more under the pointer. It is only drawn again when that changes.
     </Card>
     <Card title="Renders without a GPU too" icon="laptop">
       GPU first. When WebGL2 is unavailable, it falls back to Canvas 2D by itself, so your diagram still renders.
