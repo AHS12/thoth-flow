@@ -32,10 +32,13 @@ export {
   reconnectEdge,
 } from "./graph";
 export { fitText, measureText, wrapText } from "./atlas";
+export { ImageError } from "./images";
 export { parseColor, withAlpha } from "./color";
 export {
   bezierGeometry,
   edgePathGeometry,
+  floatingEnds,
+  routeGeometry,
   simpleBezierGeometry,
   smoothStepGeometry,
   stepGeometry,

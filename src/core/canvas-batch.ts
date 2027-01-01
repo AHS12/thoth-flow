@@ -8,10 +8,16 @@
  * scene. It is slower than the GPU path, but everything still renders.
  */
 import type { Atlas } from "./atlas";
-import { MODE_DASH, MODE_LINE, MODE_RECT, MODE_SHADOW, MODE_TEXT, MODE_TRIANGLE, STRIDE, type RenderBatch } from "./batch";
+import { MIN_STROKE_PX, MODE_DASH, MODE_IMAGE, MODE_LINE, MODE_PATH, MODE_RECT, MODE_SHADOW, MODE_TEXT, MODE_TRIANGLE, STRIDE, type RenderBatch } from "./batch";
+import type { PathCmd } from "./display-list";
+import { mipOf, type ReadyImage } from "./images";
+import { MITER_LIMIT, walkPath, type PathShape } from "./svg-path";
+import type { RGBA } from "./types";
 
 const MAX_TINTS = 4096;
 const MAX_SHADOWS = 512;
+/** Sizes of one shape remembered as a Path2D. */
+const MAX_PATH_SIZES = 64;
 
 function css(r: number, g: number, b: number, a: number): string {
   return `rgba(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)},${a})`;
@@ -45,11 +51,56 @@ export class CanvasBatch implements RenderBatch {
   private tintGeneration = -1;
   /** Blurred shadow sprites, keyed by size, radius, blur and colour. */
   private shadows = new Map<string, HTMLCanvasElement>();
+  /** What path and picture records draw; a record holds its index here. */
+  private refs: (PathCmd | ReadyImage)[] = [];
+  /** Shapes at the size they are drawn, in flow units. */
+  private paths = new WeakMap<PathShape, Map<string, Path2D>>();
+  readonly pathsFull = false;
 
   constructor(private readonly ctx: CanvasRenderingContext2D) {}
 
   begin(): void {
     this.count = 0;
+    this.refs.length = 0;
+  }
+
+  resetPaths(): void {
+    // Path2D objects go with their shapes; there is no store to fill up.
+  }
+
+  releaseImage(): void {
+    // The copies belong to the picture itself.
+  }
+
+  path(cmd: PathCmd, part: "fill" | "stroke", x: number, y: number, scale: number, color: RGBA): number {
+    const o = this.next();
+    const d = this.data;
+    d[o + 4] = color[0];
+    d[o + 5] = color[1];
+    d[o + 6] = color[2];
+    d[o + 7] = color[3];
+    d[o + 12] = x;
+    d[o + 13] = y;
+    d[o + 14] = scale;
+    d[o + 16] = MODE_PATH;
+    d[o + 17] = part === "fill" ? 0 : 1;
+    d[o + 19] = this.refs.push(cmd) - 1;
+    return o;
+  }
+
+  image(image: ReadyImage, box: readonly [number, number, number, number], uv: readonly [number, number, number, number], radii: readonly [number, number, number, number], opacity: number, level: number): number {
+    const o = this.next();
+    const d = this.data;
+    for (let i = 0; i < 4; i++) {
+      d[o + i] = box[i] as number;
+      d[o + 4 + i] = uv[i] as number;
+      d[o + 12 + i] = radii[i] as number;
+    }
+    d[o + 8] = opacity;
+    d[o + 9] = level;
+    d[o + 16] = MODE_IMAGE;
+    d[o + 19] = this.refs.push(image) - 1;
+    return o;
   }
 
   next(): number {
@@ -123,10 +174,12 @@ export class CanvasBatch implements RenderBatch {
       flushLines();
 
       if (mode === MODE_RECT) this.rect(o);
-      else if (mode === MODE_TEXT) this.image(o, atlas);
+      else if (mode === MODE_TEXT) this.glyphs(o, atlas);
       else if (mode === MODE_SHADOW) this.shadow(o);
       else if (mode === MODE_DASH) this.dash(o);
       else if (mode === MODE_TRIANGLE) this.triangle(o);
+      else if (mode === MODE_PATH) this.drawPath(o);
+      else if (mode === MODE_IMAGE) this.picture(o);
     }
     flushLines();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -191,7 +244,7 @@ export class CanvasBatch implements RenderBatch {
   }
 
   /** Text and icons from the atlas. */
-  private image(o: number, atlas: Atlas): void {
+  private glyphs(o: number, atlas: Atlas): void {
     const ctx = this.ctx;
     const d = this.data;
     const dx = d[o] as number;
@@ -298,5 +351,86 @@ export class CanvasBatch implements RenderBatch {
     ctx.lineDashOffset = start - phase;
     ctx.stroke();
     ctx.setLineDash([]);
+  }
+
+  private path2d(cmd: PathCmd): Path2D {
+    let sizes = this.paths.get(cmd.shape);
+    if (!sizes) {
+      sizes = new Map();
+      this.paths.set(cmd.shape, sizes);
+    }
+    const key = `${cmd.sx}|${cmd.sy}`;
+    let path = sizes.get(key);
+    if (!path) {
+      if (sizes.size >= MAX_PATH_SIZES) sizes.clear();
+      path = new Path2D();
+      const to = path;
+      let startX = 0;
+      let startY = 0;
+      walkPath(cmd.shape, cmd.sx, cmd.sy, 0, 0, {
+        moveTo(x, y) {
+          startX = x;
+          startY = y;
+          to.moveTo(x, y);
+        },
+        // The canvas drops a line without length, with its caps: a tap of the pen would not show.
+        lineTo: (x, y) => to.lineTo(x === startX && y === startY ? x + 1e-3 : x, y),
+        quadraticCurveTo: (ax, ay, x, y) => to.quadraticCurveTo(ax, ay, x, y),
+        bezierCurveTo: (ax, ay, bx, by, x, y) => to.bezierCurveTo(ax, ay, bx, by, x, y),
+        closePath: () => to.closePath(),
+      });
+      sizes.set(key, path);
+    }
+    return path;
+  }
+
+  /** Painter path. The shape is stretched beforehand, so the stroke keeps an even width. */
+  private drawPath(o: number): void {
+    const ctx = this.ctx;
+    const d = this.data;
+    const cmd = this.refs[d[o + 19] as number] as PathCmd;
+    const scale = d[o + 14] as number;
+    const color = css(d[o + 4] as number, d[o + 5] as number, d[o + 6] as number, d[o + 7] as number);
+    ctx.save();
+    ctx.translate(d[o + 12] as number, d[o + 13] as number);
+    ctx.scale(scale, scale);
+    ctx.globalAlpha = 1;
+    if (d[o + 17] === 0) {
+      ctx.fillStyle = color;
+      ctx.fill(this.path2d(cmd), cmd.rule);
+    } else {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(cmd.sw, MIN_STROKE_PX / scale);
+      ctx.lineJoin = cmd.join;
+      ctx.lineCap = cmd.cap;
+      ctx.miterLimit = MITER_LIMIT;
+      ctx.setLineDash(cmd.dash ? [...cmd.dash] : []);
+      ctx.lineDashOffset = 0;
+      ctx.stroke(this.path2d(cmd));
+    }
+    ctx.restore();
+  }
+
+  private picture(o: number): void {
+    const ctx = this.ctx;
+    const d = this.data;
+    const image = this.refs[d[o + 19] as number] as ReadyImage;
+    const x0 = d[o] as number;
+    const y0 = d[o + 1] as number;
+    const w = (d[o + 2] as number) - x0;
+    const h = (d[o + 3] as number) - y0;
+    const u0 = d[o + 4] as number;
+    const v0 = d[o + 5] as number;
+    // The whole picture's rectangle, from the part of it that lies at the box corners.
+    const pw = w / ((d[o + 6] as number) - u0);
+    const ph = h / ((d[o + 7] as number) - v0);
+    ctx.save();
+    ctx.beginPath();
+    // Radii are stored as in a rectangle record: bottom-right, top-right, bottom-left, top-left.
+    roundedPath(ctx, x0, y0, w, h, d[o + 15] as number, d[o + 13] as number, d[o + 12] as number, d[o + 14] as number);
+    ctx.clip();
+    ctx.globalAlpha = d[o + 8] as number;
+    ctx.drawImage(mipOf(image, Math.floor(d[o + 9] as number)), x0 - u0 * pw, y0 - v0 * ph, pw, ph);
+    ctx.restore();
   }
 }

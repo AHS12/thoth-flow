@@ -40,6 +40,7 @@ import {
   type EdgeChange,
   type EdgeControlDrag,
   type EdgeRenderers,
+  type EdgeSpacing,
   type FlowEdge,
   type FlowHandle,
   type FlowInstance,
@@ -133,6 +134,8 @@ export const ThothFlow = defineComponent({
     /** Default ["Backspace", "Delete"]; pass `null` to turn the Delete key off. */
     deleteKeyCode: { type: [String, Array] as PropType<KeyCode | null>, default: undefined },
     edgeLabelMinZoom: { type: Number, default: undefined },
+    /** `{ parallel, distribute, nodeClearance }`: keeps edges apart. Off by default. */
+    edgeSpacing: { type: Object as PropType<EdgeSpacing>, default: undefined },
     /**
      * A function, not an event, because it answers: return `false` to cancel a delete,
      * `true` to go ahead, or the subset to delete. May return a promise.
@@ -274,6 +277,7 @@ export const ThothFlow = defineComponent({
       setSelection: (selection) => call((x) => x.setSelection(selection), undefined),
       getSelection: () => call((x) => x.getSelection(), { nodes: [], edges: [] }),
       setNodePositionOverrides: (positions) => call((x) => x.setNodePositionOverrides(positions), undefined),
+      loadImages: () => call((x) => x.loadImages(), Promise.resolve()),
       toPng: (opts) => {
         if (!handle.value) throw new Error("thoth-flow: the canvas is not mounted");
         return handle.value.toPng(opts);

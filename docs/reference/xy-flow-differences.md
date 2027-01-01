@@ -32,12 +32,17 @@ Every built-in edge path XY Flow has: `bezier`, `simplebezier`, `smoothstep`, `s
 - **`edgesReconnectable` is off by default**, so existing apps see no change; XY Flow enables it whenever `onReconnect` is set.
 - **Edge `zIndex` works in layers:** negative below every node, positive above every node.
 - **Undo and redo are built in** (`history`, off by default). See [Undo and redo](/concepts/history/).
+- **Custom edge paths are points, not SVG strings:** a renderer's `route` returns the bends, where XY Flow has you build a path in a custom edge component. See [Your own route](/concepts/edges/#your-own-route).
+- **Floating edges are built in:** `ends: "floating"` on an edge renderer. XY Flow shows them as an example to copy.
+- **`edgeSpacing`** separates parallel edges, spreads edges along a node's side and routes around nodes (Thoth Flow only).
+- **Shapes and pictures come from the painter** (`path`, `image`), not from SVG or `<img>` inside a node, and are part of both exports.
+- **Hover and zoom level reach the drawing** as `state.hovered`, `state.hoveredRegion` and `state.lod`, instead of CSS `:hover` and `useStore` selectors.
 - **Backgrounds are an option** (`background`, with `variant` and arrays to stack), not a `<Background>` child.
 - **Data helpers batch:** `setNodes`, `updateNode` and the rest made in one task are applied together, and reach `onNodesChange` as `add` / `replace` / `remove` changes.
 
 ## Not there yet
 
-Checked against `@xyflow/react` 12 for Thoth Flow 0.4.0. These XY Flow features have no Thoth Flow counterpart yet; for now, build them with overlay children, `onViewportChange` or the instance API:
+Checked against `@xyflow/react` 12 for Thoth Flow 0.4.2. These XY Flow features have no Thoth Flow counterpart yet; for now, build them with overlay children, `onViewportChange` or the instance API:
 
 - Sub-flows and parent/child nodes (`parentId`, `extent: "parent"`, `expandParent`)
 - Keyboard navigation and an accessibility tree for nodes (`nodesFocusable`, `edgesFocusable`, `ariaLabelConfig`)

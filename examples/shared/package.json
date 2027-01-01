@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./features": "./src/features/index.ts",
     "./lab": "./src/lab/index.ts",
     "./lab/report": "./src/lab/report.ts",
     "./demo.css": "./src/demo.css"

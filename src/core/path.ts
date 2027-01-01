@@ -7,9 +7,10 @@
  * each returns a flattened polyline the GPU batch draws as line segments;
  * hit testing, dashes and `pointAt` all read that same polyline.
  */
-import { type EdgeGeometry, type EdgePathType, type Side, type XY } from "./types";
+import { type EdgeEnds, type EdgeGeometry, type EdgeOffset, type EdgePathType, type NodeBox, type Side, type XY } from "./types";
 
-const DIR: Record<Side, XY> = {
+/** Unit vector out of a node for each side. */
+export const DIR: Record<Side, XY> = {
   left: { x: -1, y: 0 },
   right: { x: 1, y: 0 },
   top: { x: 0, y: -1 },
@@ -25,17 +26,21 @@ export interface RouteInput {
   targetSide: Side;
   centerX?: number | undefined;
   centerY?: number | undefined;
-  offset?: number;
+  /** Straight run out of each handle; `{ source, target }` for a different one at each end. Default 20. */
+  offset?: EdgeOffset;
   borderRadius?: number;
   /** Bend of the bezier paths. Default 0.25, as in XY Flow. */
   curvature?: number;
 }
 
-function route({ source, sourceSide, target, targetSide, centerX: cxIn, centerY: cyIn, offset = 20 }: RouteInput) {
+/** The corner points of a step path, and where its label goes. */
+export function stepRoute({ source, sourceSide, target, targetSide, centerX: cxIn, centerY: cyIn, offset = 20 }: RouteInput): { points: XY[]; centerX: number; centerY: number } {
+  const sourceOffset = typeof offset === "number" ? offset : offset.source;
+  const targetOffset = typeof offset === "number" ? offset : offset.target;
   const sourceDir = DIR[sourceSide];
   const targetDir = DIR[targetSide];
-  const sourceGapped = { x: source.x + sourceDir.x * offset, y: source.y + sourceDir.y * offset };
-  const targetGapped = { x: target.x + targetDir.x * offset, y: target.y + targetDir.y * offset };
+  const sourceGapped = { x: source.x + sourceDir.x * sourceOffset, y: source.y + sourceDir.y * sourceOffset };
+  const targetGapped = { x: target.x + targetDir.x * targetOffset, y: target.y + targetDir.y * targetOffset };
 
   const horizontal = sourceSide === "left" || sourceSide === "right";
   const dir = horizontal
@@ -77,9 +82,12 @@ function route({ source, sourceSide, target, targetSide, centerX: cxIn, centerY:
 
     if (sourceSide === targetSide) {
       const diff = Math.abs(source[axis] - target[axis]);
-      if (diff <= offset) {
-        const gapOffset = Math.min(offset - 1, offset - diff);
-        if (sourceDir[axis] === currDir) {
+      // The end whose run is cut short so the two do not double back over each other.
+      const cutSource = sourceDir[axis] === currDir;
+      const run = cutSource ? sourceOffset : targetOffset;
+      if (diff <= run) {
+        const gapOffset = Math.min(run - 1, run - diff);
+        if (cutSource) {
           sourceGapOffset[axis] = (sourceGapped[axis] > source[axis] ? -1 : 1) * gapOffset;
         } else {
           targetGapOffset[axis] = (targetGapped[axis] > target[axis] ? -1 : 1) * gapOffset;
@@ -125,9 +133,8 @@ function route({ source, sourceSide, target, targetSide, centerX: cxIn, centerY:
 
 const BEND_STEPS = 6;
 
-export function smoothStepGeometry(input: RouteInput): EdgeGeometry {
-  const { points, centerX, centerY } = route(input);
-  const radius = input.borderRadius ?? 5;
+/** Joins points with straight lines, rounding every corner by up to `radius`. */
+function roundCorners(points: readonly XY[], radius: number, bendSteps: number): Float32Array {
   const flat: number[] = [];
   const push = (x: number, y: number) => {
     const n = flat.length;
@@ -156,14 +163,99 @@ export function smoothStepGeometry(input: RouteInput): EdgeGeometry {
     const sy = p.y + ((a.y - p.y) / inLen) * bend;
     const ex = p.x + ((c.x - p.x) / outLen) * bend;
     const ey = p.y + ((c.y - p.y) / outLen) * bend;
-    for (let s = 0; s <= BEND_STEPS; s++) {
-      const t = s / BEND_STEPS;
+    for (let s = 0; s <= bendSteps; s++) {
+      const t = s / bendSteps;
       const u = 1 - t;
       push(u * u * sx + 2 * u * t * p.x + t * t * ex, u * u * sy + 2 * u * t * p.y + t * t * ey);
     }
   }
 
-  return polylineGeometry(new Float32Array(flat), centerX, centerY);
+  return new Float32Array(flat);
+}
+
+export function smoothStepGeometry(input: RouteInput): EdgeGeometry {
+  const { points, centerX, centerY } = stepRoute(input);
+  return polylineGeometry(roundCorners(points, input.borderRadius ?? 5, BEND_STEPS), centerX, centerY);
+}
+
+/**
+ * A path straight through the given points (both ends included), with `borderRadius`
+ * rounding its corners. The label sits halfway along it.
+ */
+export function routeGeometry(points: readonly XY[], borderRadius = 0): EdgeGeometry {
+  // Corners may be as large as the caller likes here, so large ones get more segments.
+  const steps = Math.min(32, Math.max(BEND_STEPS, Math.ceil(Math.sqrt(borderRadius) * 1.5)));
+  const pts = roundCorners(points, borderRadius, steps);
+  // Both ends in one spot still have to be a line, or there is nothing to measure.
+  const geometry = polylineGeometry(pts.length >= 4 ? pts : new Float32Array([pts[0] ?? 0, pts[1] ?? 0, pts[0] ?? 0, pts[1] ?? 0]), 0, 0);
+  const middle = geometry.pointAt(geometry.length / 2);
+  geometry.labelX = middle.x;
+  geometry.labelY = middle.y;
+  return geometry;
+}
+
+/** Where a line from `from` along (dx, dy) leaves a node's outline. */
+function exitPoint(box: NodeBox, from: XY, dx: number, dy: number): { x: number; y: number; side: Side } {
+  const radians = (box.rotation * Math.PI) / 180;
+  const sin = Math.sin(radians);
+  const cos = Math.cos(radians);
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const hw = box.width / 2;
+  const hh = box.height / 2;
+  // In the node's own frame, where it is upright and centred on the origin.
+  const turn = (x: number, y: number) => ({ x: x * cos + y * sin, y: -x * sin + y * cos });
+  const local = turn(from.x - cx, from.y - cy);
+  const ox = Math.max(-hw, Math.min(hw, local.x));
+  const oy = Math.max(-hh, Math.min(hh, local.y));
+  const d = turn(dx, dy);
+  const reachX = d.x === 0 ? Infinity : ((d.x > 0 ? hw : -hw) - ox) / d.x;
+  const reachY = d.y === 0 ? Infinity : ((d.y > 0 ? hh : -hh) - oy) / d.y;
+  const t = Math.min(reachX, reachY);
+  const px = ox + d.x * t;
+  const py = oy + d.y * t;
+  const nx = reachX <= reachY ? Math.sign(d.x) : 0;
+  const ny = reachX <= reachY ? 0 : Math.sign(d.y);
+  // Back on screen, the side is the direction the (possibly turned) edge of the box faces most.
+  const outX = nx * cos - ny * sin;
+  const outY = nx * sin + ny * cos;
+  const side: Side = Math.abs(outX) >= Math.abs(outY) ? (outX > 0 ? "right" : "left") : outY > 0 ? "bottom" : "top";
+  return { x: cx + px * cos - py * sin, y: cy + px * sin + py * cos, side };
+}
+
+/**
+ * Attach points on the outlines of two nodes, where the line between their centres
+ * crosses them. `shift` moves that line sideways (to the left of source to target), for
+ * edges that run next to each other. Null when the centres coincide, as there is no
+ * direction to take then.
+ */
+export function floatingEnds(source: NodeBox, target: NodeBox, shift = 0): EdgeEnds | null {
+  const a = { x: source.x + source.width / 2, y: source.y + source.height / 2 };
+  const b = { x: target.x + target.width / 2, y: target.y + target.height / 2 };
+  const length = dist(a, b);
+  if (!(length > 0)) return null;
+  const dx = (b.x - a.x) / length;
+  const dy = (b.y - a.y) / length;
+  const nx = dy * shift;
+  const ny = -dx * shift;
+  return {
+    source: exitPoint(source, { x: a.x + nx, y: a.y + ny }, dx, dy),
+    target: exitPoint(target, { x: b.x + nx, y: b.y + ny }, -dx, -dy),
+  };
+}
+
+/** Direction of a polyline at one end, pointing out of the path. */
+export function endDirection(pts: Float32Array, atEnd: boolean): XY {
+  const n = pts.length;
+  const ex = pts[atEnd ? n - 2 : 0] as number;
+  const ey = pts[atEnd ? n - 1 : 1] as number;
+  // Skips points on top of the end: they give no direction.
+  for (let i = atEnd ? n - 4 : 2; i >= 0 && i < n; i += atEnd ? -2 : 2) {
+    const dx = ex - (pts[i] as number);
+    const dy = ey - (pts[i + 1] as number);
+    if (dx !== 0 || dy !== 0) return { x: dx, y: dy };
+  }
+  return { x: 1, y: 0 };
 }
 
 /** Wraps a flattened polyline as an `EdgeGeometry` with its length and a label point. */
@@ -173,11 +265,15 @@ function polylineGeometry(pts: Float32Array, labelX: number, labelY: number): Ed
     length += Math.hypot((pts[i] as number) - (pts[i - 2] as number), (pts[i + 1] as number) - (pts[i - 1] as number));
   }
 
+  const start = endDirection(pts, false);
+  const end = endDirection(pts, true);
   return {
     points: pts,
     length,
     labelX,
     labelY,
+    startAngle: Math.atan2(start.y, start.x),
+    endAngle: Math.atan2(end.y, end.x),
     pointAt(distance: number): XY {
       let remaining = Math.max(0, Math.min(distance, length));
       for (let i = 2; i < pts.length; i += 2) {

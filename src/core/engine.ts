@@ -6,11 +6,15 @@
 import { Atlas, clearTextCaches, fontMetrics } from "./atlas";
 import { Batch, MODE_DASH, MODE_LINE, MODE_RECT, MODE_SHADOW, MODE_TEXT, MODE_TRIANGLE, type RenderBatch } from "./batch";
 import { CanvasBatch } from "./canvas-batch";
-import { Recorder, type Cmd } from "./display-list";
+import { Recorder, type Cmd, type ImageCmd, type PathCmd } from "./display-list";
 import { getViewportForBounds } from "./graph";
+import { fitImage, ImageStore, type ImageError } from "./images";
+import { clearRoute, type Box } from "./orthogonal";
 import { parseColor } from "./color";
-import { distanceToPolylineSq, edgePathGeometry } from "./path";
-import { commandsToSvg, polylineToSvg, triangleToSvg } from "./svg";
+import { DIR, distanceToPolylineSq, edgePathGeometry, endDirection, floatingEnds, routeGeometry, stepRoute, type RouteInput } from "./path";
+import { laneOffset, sameSpacing, shiftInterior, simplifyOrthogonal, slideDirection, spreadAlong, type SpacingOptions } from "./spacing";
+import { commandsToSvg, polylineToSvg, SvgDefs, triangleToSvg } from "./svg";
+import { MITER_LIMIT } from "./svg-path";
 import {
   type Connection,
   type EdgeChange,
@@ -24,6 +28,7 @@ import {
   type EdgeGeometry,
   type EdgeMarker,
   type EdgeMarkerType,
+  type EdgeOffset,
   type EdgePathType,
   type EdgeRenderer,
   type EdgeRenderers,
@@ -35,6 +40,9 @@ import {
   type FrameStats,
   type HandleDef,
   type HandlePosition,
+  type ImageSource,
+  type NodeBox,
+  type NodeDrawState,
   type DeleteElements,
   type ImageExportOptions,
   type NodeChange,
@@ -63,6 +71,53 @@ interface NodeCache {
   dragging: boolean;
   revision: string | number | undefined;
   handles: readonly HandleDef[] | null;
+  /** Which of the values below the renderer looked at (READ_*); the others may change without a redraw. */
+  reads: number;
+  hovered: boolean;
+  region: string | null;
+  lod: number;
+  /** Pictures in the list; undefined until it was first recorded. */
+  images: readonly ImageSource[] | undefined;
+}
+
+const READ_HOVER = 1;
+const READ_REGION = 2;
+const READ_LOD = 4;
+
+/** What a renderer's `draw` is given. Notes what it reads, so a node redraws only for changes it shows. */
+interface DrawState {
+  reads: number;
+  hovered: boolean;
+  region: string | null;
+  lod: number;
+  readonly state: NodeDrawState;
+}
+
+function createDrawState(selected: boolean, dragging: boolean): DrawState {
+  const draw: DrawState = {
+    reads: 0,
+    hovered: false,
+    region: null,
+    lod: 0,
+    // Plain getters on an object literal, so a renderer may also spread it.
+    state: {
+      selected,
+      dragging,
+      get hovered() {
+        draw.reads |= READ_HOVER;
+        return draw.hovered;
+      },
+      get hoveredRegion() {
+        draw.reads |= READ_REGION;
+        return draw.region;
+      },
+      get lod() {
+        draw.reads |= READ_LOD;
+        return draw.lod;
+      },
+    },
+  };
+  return draw;
 }
 
 interface EdgeCache {
@@ -78,6 +133,11 @@ interface EdgeCache {
   decoration: Cmd[] | null;
   controls: readonly EdgeControl[] | null;
   decorationSelected: boolean;
+  /** Pictures the decoration draws. */
+  images: readonly ImageSource[] | null;
+  slot: EdgeSlot | undefined;
+  /** Only for edges that need it: most diagrams have thousands that do not, read every frame. */
+  more: EdgeExtra | null;
   /** Arrowheads in flow units, computed with the geometry; null when the edge has none. */
   markers: MarkerGeometry[] | null;
   /** Bounding box of the path in flow units, so hit tests can skip far-away edges cheaply. */
@@ -85,6 +145,25 @@ interface EdgeCache {
   minY: number;
   maxX: number;
   maxY: number;
+}
+
+/** What decides the route of an edge with `ends`, `edgeSpacing` or a node being resized. */
+interface EdgeExtra {
+  /** Where the edge attaches. */
+  a: HandlePosition;
+  b: HandlePosition;
+  /** Node sizes the route was made for. */
+  sw: number;
+  sh: number;
+  tw: number;
+  th: number;
+  /** The renderer has `ends`, so the route also depends on the nodes' rotation (kept as one number). */
+  ends: boolean;
+  turn: number;
+  /** Nodes that move in or out of this area may change the route. Null without `nodeClearance`. */
+  region: Box | null;
+  /** To be routed again when there is time: until then it shows its ordinary route, or the one it had. */
+  pending: boolean;
 }
 
 interface MarkerGeometry {
@@ -149,23 +228,35 @@ function markerAt(spec: EdgeMarker, x: number, y: number, dx: number, dy: number
   };
 }
 
-/** Direction of the polyline at one end, pointing out of the path. */
-function endDirection(pts: Float32Array, atEnd: boolean): XY {
-  const n = pts.length;
-  if (atEnd) {
-    for (let i = n - 4; i >= 0; i -= 2) {
-      const dx = (pts[n - 2] as number) - (pts[i] as number);
-      const dy = (pts[n - 1] as number) - (pts[i + 1] as number);
-      if (dx !== 0 || dy !== 0) return { x: dx, y: dy };
-    }
-  } else {
-    for (let i = 2; i < n; i += 2) {
-      const dx = (pts[0] as number) - (pts[i] as number);
-      const dy = (pts[1] as number) - (pts[i + 1] as number);
-      if (dx !== 0 || dy !== 0) return { x: dx, y: dy };
-    }
-  }
-  return { x: 1, y: 0 };
+/** An edge's place among its neighbours (`edgeSpacing`). Replaced, never changed, so caches can compare it. */
+interface EdgeSlot {
+  /** How far the line runs to the left of where it would be alone. */
+  lane: number;
+  /** Half the width of the whole bundle. */
+  half: number;
+  /** The same for each attach point, among the edges that share it. */
+  sourceLane: number;
+  targetLane: number;
+  /** Attach points along their side, from the node's corner; null keeps the handle's. */
+  sourceAt: number | null;
+  targetAt: number | null;
+}
+
+interface NodeBoxSeen extends Box {
+  /** Background nodes (negative `zIndex`) are not in an edge's way. */
+  background: boolean;
+  data: unknown;
+}
+
+interface SpacingState {
+  edges: readonly FlowEdge[];
+  version: number;
+  layout: number;
+  /** Edges that may be spaced, by node id. */
+  byNode: Map<string, FlowEdge[]>;
+  /** Edges between the same two nodes, where there are several (`parallel`). */
+  bundles: (readonly FlowEdge[])[];
+  slots: Map<string, EdgeSlot>;
 }
 
 interface Override {
@@ -216,6 +307,10 @@ export interface EngineCallbacks {
   onNodesDelete?: ((nodes: FlowNode[]) => void) | undefined;
   onEdgesDelete?: ((edges: FlowEdge[]) => void) | undefined;
   onDelete?: ((elements: DeleteElements) => void) | undefined;
+  /** A picture drawn with `painter.image()` cannot be shown. */
+  onImageError?: ((error: ImageError) => void) | undefined;
+  /** The GPU cannot run a shader this diagram needs. Drawing has stopped. */
+  onRendererFailed?: ((error: Error) => void) | undefined;
 }
 
 export interface EngineOptions {
@@ -292,6 +387,8 @@ export interface EngineOptions {
   redoKeyCode: KeyCode | null;
   /** Where the view may go, in flow units. */
   translateExtent: CoordinateExtent | null;
+  /** Space between edges and around nodes; null is off. */
+  edgeSpacing: SpacingOptions | null;
 }
 
 /** A key name (`KeyboardEvent.key` or `.code`, e.g. "Delete", "Space", "Shift") or a list of alternatives. */
@@ -338,6 +435,7 @@ const DEFAULT_OPTIONS: EngineOptions = {
   elevateNodesOnSelect: true,
   undoKeyCode: null,
   redoKeyCode: null,
+  edgeSpacing: null,
 };
 
 /** A connection being made, by dragging or by clicking two handles. */
@@ -433,6 +531,18 @@ const DOUBLE_CLICK_MS = 300;
 const HANDLE_HIT = 6;
 const RESIZE_HANDLE_PX = 12;
 const MAX_EXPORT_PX = 8192;
+/** Room around the two nodes an edge's route may use, for skipping edges that are off screen. */
+const EDGE_SLACK = 60;
+/** The same with `nodeClearance`, before the detour is known. */
+const DETOUR_SLACK = 400;
+/** Time per frame for finding routes around nodes; the rest follow in the next frames. */
+const ROUTING_BUDGET_MS = 8;
+/** A node drawing more pictures than this keeps only the latest ones between its looks. */
+const MAX_KEPT_IMAGES = 32;
+/** When more nodes than this moved, every route is checked again. */
+const MANY_MOVED = 200;
+/** Unused pictures are dropped this long after the data changed, so an undo right away finds them still loaded. */
+const IMAGE_SWEEP_MS = 1000;
 
 const CONNECTION_LINE: RGBA = [0.694, 0.694, 0.718, 1];
 const CONNECTION_INVALID: RGBA = [0.937, 0.267, 0.267, 1];
@@ -479,7 +589,7 @@ interface Press {
     own: Bounds | null;
   };
   resize?: { id: string; dirX: number; dirY: number; x: number; y: number; w: number; h: number; spec: ResizeSpec; sin: number; cos: number };
-  control?: { edge: FlowEdge; controlId: string; labelX: number; labelY: number };
+  control?: { edge: FlowEdge; controlId: string; index: number; x: number; y: number; labelX: number; labelY: number };
   connect?: Connecting;
   /** An edge end picked up to move to another handle. */
   reconnect?: { edge: FlowEdge; end: "source" | "target" };
@@ -559,6 +669,21 @@ export class Engine {
   private pinch: { distance: number; midX: number; midY: number; viewport: Viewport } | null = null;
   private hoverNodeId: string | null = null;
   private hoverEdgeId: string | null = null;
+  /** What renderers are told is hovered. Unlike `hoverNodeId` it stays while the pointer is on one of the node's grips or handles. */
+  private drawHover: { id: string | null; region: string | null } = { id: null, region: null };
+  /** Handed to `lodColor`, which runs for every far-away node every frame. */
+  private chip = [createDrawState(false, false), createDrawState(true, false), createDrawState(false, true), createDrawState(true, true)] as const;
+
+  private images: ImageStore;
+  private sweepTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private spacing: SpacingState | null = null;
+  private seenBoxes = new Map<string, NodeBoxSeen>();
+  /** Whether an edge's own `route` decided its path, remembered per edge object. */
+  private ownRoute = new WeakMap<FlowEdge, boolean>();
+  private offsetSlacks = new WeakMap<FlowEdge, number>();
+  /** Milliseconds left this frame for routing around nodes. */
+  private routingBudget = 0;
   private lastClick = { time: 0, key: "" };
   /** Non-modifier keys currently held (key and code names), for Space-to-pan and similar. */
   private keys = new Set<string>();
@@ -605,6 +730,12 @@ export class Engine {
         throw new WebGL2UnavailableError(error instanceof Error ? error.message : String(error));
       }
     }
+
+    this.images = new ImageStore(
+      () => this.requestRender(),
+      (error) => this.callbacks.onImageError?.(error),
+      (image) => this.batch.releaseImage(image),
+    );
 
     this.stats = { frameMs: 0, instances: 0, drawCalls: 0, visibleNodes: 0, visibleEdges: 0, totalNodes: 0, totalEdges: 0, renderer: this.renderer };
 
@@ -655,7 +786,13 @@ export class Engine {
 
   setOptions(options: Partial<EngineOptions>): void {
     const extent = this.options.translateExtent;
+    const spacing = this.options.edgeSpacing;
     this.options = { ...this.options, ...options };
+    if (!sameSpacing(spacing, this.options.edgeSpacing)) {
+      this.spacing = null;
+      this.seenBoxes.clear();
+      this.edgeCache.clear();
+    }
     if (this.options.translateExtent !== extent) this.reclampViewport();
     this.requestRender();
   }
@@ -676,7 +813,10 @@ export class Engine {
     this.layoutStamp++;
     this.version++;
     this.edgeCache.clear();
+    this.ownRoute = new WeakMap();
+    this.offsetSlacks = new WeakMap();
     this.rebuildIndex();
+    this.sweepImages();
     this.requestRender();
   }
 
@@ -691,6 +831,7 @@ export class Engine {
       this.selNodes.clear();
       for (const node of nodes) if (node.selected) this.selNodes.add(node.id);
     }
+    this.sweepImages();
     this.requestRender();
   }
 
@@ -709,6 +850,7 @@ export class Engine {
       this.selEdges.clear();
       for (const edge of edges) if (edge.selected) this.selEdges.add(edge.id);
     }
+    this.sweepImages();
     this.requestRender();
   }
 
@@ -782,6 +924,8 @@ export class Engine {
     if (!cache || cache.version !== this.version || cache.nodeWidth !== node.width || cache.nodeHeight !== node.height) {
       const renderer = this.rendererOf(node);
       const size = renderer ? renderer.measure(node) : { width: node.width ?? 150, height: node.height ?? 40 };
+      // Until the node is drawn again, its pictures count as in use.
+      const images = cache?.images;
       cache = {
         version: this.version,
         nodeWidth: node.width,
@@ -793,6 +937,11 @@ export class Engine {
         dragging: false,
         revision: undefined,
         handles: null,
+        reads: 0,
+        hovered: false,
+        region: null,
+        lod: 0,
+        images,
       };
       this.nodeCache.set(node.data, cache);
     }
@@ -1246,7 +1395,7 @@ export class Engine {
       if (this.hiddenFlags[i] === 1) continue;
       const node = this.nodes[i] as FlowNode;
       const selected = this.selNodes.has(node.id);
-      const color = this.rendererOf(node)?.lodColor?.(node, { selected, dragging: false }) ?? null;
+      const color = this.rendererOf(node)?.lodColor?.(node, this.chipState(selected, false, false, 0)) ?? null;
       visit(node, this.nodeX(i), this.nodeY(i), this.nodeW(i), this.nodeH(i), color, selected);
     }
   }
@@ -1472,7 +1621,7 @@ export class Engine {
 
   private resizeSpecOf(i: number): ResizeSpec | null {
     const node = this.nodes[i] as FlowNode;
-    return this.rendererOf(node)?.resize?.(node, { selected: true, dragging: false }) ?? null;
+    return this.rendererOf(node)?.resize?.(node, this.chipState(true, false, false, 0)) ?? null;
   }
 
   /** Rotation a renderer gives a node, about the node's centre in flow units. Null when unrotated. */
@@ -1542,12 +1691,14 @@ export class Engine {
   private pickControl(flow: XY): Press["control"] | null {
     if (this.selEdges.size === 0) return null;
     for (const entry of this.visibleEdges) {
-      for (const control of this.controlsOf(entry)) {
+      const controls = this.controlsOf(entry);
+      for (let index = 0; index < controls.length; index++) {
+        const control = controls[index] as EdgeControl;
         const dx = control.x - flow.x;
         const dy = control.y - flow.y;
         const r = Math.max(control.radius, 6 / this.viewport.zoom);
         if (dx * dx + dy * dy <= r * r) {
-          return { edge: entry.edge, controlId: control.id, labelX: entry.geometry.labelX, labelY: entry.geometry.labelY };
+          return { edge: entry.edge, controlId: control.id, index, x: control.x, y: control.y, labelX: entry.geometry.labelX, labelY: entry.geometry.labelY };
         }
       }
     }
@@ -1814,7 +1965,7 @@ export class Engine {
       this.overrides.set(r.id, { x, y, w, h });
       this.requestRender();
     } else if (press.mode === "control" && press.control) {
-      this.callbacks.onEdgeControlDrag?.({ ...press.control, phase: "move", dx: dx / zoom, dy: dy / zoom });
+      this.callbacks.onEdgeControlDrag?.({ ...press.control, phase: "move", x: press.control.x + dx / zoom, y: press.control.y + dy / zoom, dx: dx / zoom, dy: dy / zoom });
     } else if ((press.mode === "connect" || press.mode === "reconnect") && press.connect) {
       this.aim(press.connect, flow);
       this.requestRender();
@@ -1971,7 +2122,9 @@ export class Engine {
     if (press.mode === "control" && press.control) {
       const p = this.local(event);
       const zoom = this.viewport.zoom;
-      this.callbacks.onEdgeControlDrag?.({ ...press.control, phase: "end", dx: (p.x - press.startX) / zoom, dy: (p.y - press.startY) / zoom });
+      const dx = (p.x - press.startX) / zoom;
+      const dy = (p.y - press.startY) / zoom;
+      this.callbacks.onEdgeControlDrag?.({ ...press.control, phase: "end", x: press.control.x + dx, y: press.control.y + dy, dx, dy });
       return;
     }
     if (press.mode === "connect" && press.connect) {
@@ -2075,9 +2228,12 @@ export class Engine {
     let cursor = this.options.panOnDrag ? "grab" : "default";
     let nodeIndex = -1;
     let edge: FlowEdge | null = null;
+    /** The node shown as hovered: also while the pointer is on its grips or handles. */
+    let over = -1;
 
     const resize = this.options.nodesDraggable ? this.pickResize(flow) : null;
     if (resize) {
+      over = this.nodeIndex.get(resize.id) ?? -1;
       cursor = resize.dirX !== 0 && resize.dirY !== 0 ? (resize.dirX === resize.dirY ? "nwse-resize" : "nesw-resize") : resize.dirX !== 0 ? "ew-resize" : "ns-resize";
     } else if (this.pickControl(flow)) {
       cursor = "grab";
@@ -2087,11 +2243,17 @@ export class Engine {
       const hit = this.pick(flow);
       nodeIndex = hit.nodeIndex;
       edge = hit.edge;
-      if (this.options.nodesConnectable && (this.clickConnect ? this.pickEndHandle(this.clickConnect, flow, HANDLE_HIT) : this.pickStartHandle(flow))) cursor = "crosshair";
+      over = nodeIndex;
+      const handle = !this.options.nodesConnectable ? null : this.clickConnect ? this.pickEndHandle(this.clickConnect, flow, HANDLE_HIT) : this.pickStartHandle(flow);
+      if (handle) {
+        cursor = "crosshair";
+        if (over < 0) over = this.nodeIndex.get(handle.nodeId) ?? -1;
+      }
       else if (edge) cursor = "pointer";
       else if (nodeIndex >= 0) cursor = this.options.nodesDraggable && (this.nodes[nodeIndex] as FlowNode).draggable !== false && this.onDragHandle(nodeIndex, flow) ? "grab" : "default";
     }
     this.canvas.style.cursor = cursor;
+    this.setDrawHover(over, flow);
 
     const node = nodeIndex >= 0 ? (this.nodes[nodeIndex] as FlowNode) : null;
     if ((node?.id ?? null) !== this.hoverNodeId) {
@@ -2111,6 +2273,29 @@ export class Engine {
     if (!node && !edge) this.callbacks.onPaneMouseMove?.(event);
   }
 
+  /** Redraws only when the node's renderer shows what changed. */
+  private setDrawHover(i: number, flow: XY): void {
+    const was = this.drawHover;
+    const node = i >= 0 ? (this.nodes[i] as FlowNode) : null;
+    const id = node?.id ?? null;
+    if (id === null && was.id === null) return;
+    // The region is asked for only where a renderer uses the pointer. One that looked only at
+    // `hovered` so far may ask for the region once that is true.
+    const reads = node ? this.hoverReads(node) : 0;
+    const region = node && reads & (READ_HOVER | READ_REGION) ? (this.rendererOf(node)?.hitRegion?.(node, flow.x - this.nodeX(i), flow.y - this.nodeY(i)) ?? null) : null;
+    if (id === was.id && region === was.region) return;
+    const left = was.id !== null && id !== was.id ? this.getNode(was.id) : undefined;
+    this.drawHover = { id, region };
+    if (reads & READ_REGION || (reads & READ_HOVER && id !== was.id) || (left && this.hoverReads(left) & (READ_HOVER | READ_REGION))) this.requestRender();
+  }
+
+  /** What a node's renderer looked at when it last drew, as its list or as a flat chip. */
+  private hoverReads(node: FlowNode): number {
+    let reads = this.nodeCache.get(node.data)?.reads ?? 0;
+    for (const chip of this.chip) reads |= chip.reads;
+    return reads;
+  }
+
   private hoverInfo(i: number, flow: XY): NodeHoverInfo {
     const node = this.nodes[i] as FlowNode;
     const x = flow.x - this.nodeX(i);
@@ -2124,6 +2309,7 @@ export class Engine {
     const edge = this.hoverEdgeId ? this.edgeById.get(this.hoverEdgeId) : undefined;
     this.hoverNodeId = null;
     this.hoverEdgeId = null;
+    this.setDrawHover(-1, { x: 0, y: 0 });
     if (node) this.callbacks.onNodeMouseLeave?.(event, node);
     if (edge) this.callbacks.onEdgeMouseLeave?.(event, edge);
   };
@@ -2403,6 +2589,10 @@ export class Engine {
         if (blur < 0.75) continue;
         const r = Math.min(c.r * s, (c.w * s) / 2, (c.h * s) / 2);
         this.emitQuad(MODE_SHADOW, x0, y0, x0 + c.w * s, y0 + c.h * s, c.color, 1, r, r, r, r, blur, blur);
+      } else if (c.k === 5) {
+        this.emitPath(c, ox, oy);
+      } else if (c.k === 6) {
+        this.emitImage(c, ox, oy);
       } else {
         const px = c.size * s;
         if (px < 5) continue;
@@ -2415,6 +2605,137 @@ export class Engine {
     }
   }
 
+  private emitPath(c: PathCmd, ox: number, oy: number): void {
+    const s = this.s;
+    const x = (ox + c.x) * s + this.tx;
+    const y = (oy + c.y) * s + this.ty;
+    const [bx0, by0, bx1, by1] = c.shape.bounds;
+    // A mitred corner reaches furthest out of the outline.
+    const reach = (c.sw / 2) * (c.join === "miter" ? MITER_LIMIT : 1.5) * s;
+    const x0 = x + bx0 * c.sx * s;
+    const y0 = y + by0 * c.sy * s;
+    const x1 = x + bx1 * c.sx * s;
+    const y1 = y + by1 * c.sy * s;
+    if (Math.max(x1 - x0, y1 - y0) + c.sw * s < 0.3) return;
+    if (this.rotSin === 0 && this.rotCos === 1 && (x1 + reach < 0 || y1 + reach < 0 || x0 - reach > this.deviceWidth || y0 - reach > this.deviceHeight)) return;
+    if (c.fill && c.fill[3] > 0) this.turnRecord(this.batch.path(c, "fill", x, y, s, c.fill));
+    if (c.stroke && c.stroke[3] > 0 && c.sw > 0) this.turnRecord(this.batch.path(c, "stroke", x, y, s, c.stroke));
+  }
+
+  /** Gives a record the rotation in effect. */
+  private turnRecord(o: number): void {
+    if (o < 0) return;
+    const data = this.batch.data;
+    data[o + 20] = this.rotX;
+    data[o + 21] = this.rotY;
+    data[o + 22] = this.rotSin;
+    data[o + 23] = this.rotCos;
+  }
+
+  private emitImage(c: ImageCmd, ox: number, oy: number): void {
+    const s = this.s;
+    // On whole pixels like rectangles, so a picture fills a frame drawn around it exactly.
+    const x0 = Math.round((ox + c.x) * s + this.tx);
+    const y0 = Math.round((oy + c.y) * s + this.ty);
+    const x1 = Math.max(x0 + 1, Math.round((ox + c.x + c.w) * s + this.tx));
+    const y1 = Math.max(y0 + 1, Math.round((oy + c.y + c.h) * s + this.ty));
+    if (this.rotSin === 0 && this.rotCos === 1 && (x1 < 0 || y1 < 0 || x0 > this.deviceWidth || y0 > this.deviceHeight)) return;
+    const image = this.images.get(c.src);
+    if (!image) {
+      const p = c.placeholder;
+      if (p) {
+        const color: RGBA = [p[0], p[1], p[2], p[3] * c.opacity];
+        this.emitRect(ox + c.x, oy + c.y, c.w, c.h, color, color, 0, c.r, 0);
+      }
+      return;
+    }
+    if (c.w * s < 0.3 || c.h * s < 0.3 || c.opacity <= 0) return;
+    const w = x1 - x0;
+    const h = y1 - y0;
+    const at = fitImage(c.fit, x0, y0, w, h, image.width, image.height);
+    const r = c.r;
+    const k = s * Math.min(1, c.w / Math.max(r[0] + r[1], 1e-6), c.w / Math.max(r[3] + r[2], 1e-6), c.h / Math.max(r[0] + r[3], 1e-6), c.h / Math.max(r[1] + r[2], 1e-6));
+    // Half a level towards the sharper copy: text and edges in pictures stay crisp while shrinking.
+    const level = Math.max(0, Math.log2(Math.max(image.width / at.w, image.height / at.h)) - 0.5);
+    this.turnRecord(
+      this.batch.image(
+        image,
+        [x0, y0, x1, y1],
+        [(x0 - at.x) / at.w, (y0 - at.y) / at.h, (x1 - at.x) / at.w, (y1 - at.y) / at.h],
+        [r[2] * k, r[1] * k, r[3] * k, r[0] * k],
+        Math.min(1, c.opacity),
+        level,
+      ),
+    );
+  }
+
+  /** Pictures each node drew last, also while its new data has not been drawn yet. */
+  private nodeImages = new Map<string, readonly ImageSource[]>();
+
+  /** Drops pictures nothing draws any more, shortly after the data changed. */
+  private sweepImages(): void {
+    if (this.images.size === 0 || this.sweepTimer) return;
+    this.sweepTimer = setTimeout(() => {
+      this.sweepTimer = null;
+      if (this.destroyed) return;
+      const used = new Set<ImageSource>();
+      for (const [id, images] of this.nodeImages) {
+        if (this.nodeIndex.has(id)) for (const src of images) used.add(src);
+        else this.nodeImages.delete(id);
+      }
+      for (const [id, entry] of this.edgeCache) if (entry.images && this.edgeById.has(id)) for (const src of entry.images) used.add(src);
+      this.images.keep(used);
+    }, IMAGE_SWEEP_MS);
+  }
+
+  /**
+   * Loads every picture of the diagram, also of nodes that were never on screen, and
+   * waits until each is ready or has failed. For a complete export.
+   */
+  async loadImages(): Promise<void> {
+    // Exports are drawn at full detail, whatever the zoom is now.
+    this.fullDetail = true;
+    try {
+      for (let i = 0; i < this.nodes.length; i++) {
+        if (this.hiddenFlags[i] === 1) continue;
+        const node = this.nodes[i] as FlowNode;
+        this.listFor(i, this.selNodes.has(node.id), false);
+        for (const src of this.cacheFor(node).images ?? []) this.images.get(src);
+      }
+    } finally {
+      this.fullDetail = false;
+    }
+    this.refreshSpacing();
+    for (const edge of this.drawEdges) {
+      const renderer = this.edgeRendererOf(edge);
+      const entry = renderer?.decorate ? this.entryFor(edge) : null;
+      if (!entry) continue;
+      this.decorationOf(entry);
+      for (const src of entry.images ?? []) this.images.get(src);
+    }
+    await this.images.settled();
+  }
+
+  /** Draw lists at `lod` 0 whatever the zoom. */
+  private fullDetail = false;
+
+  /** Detail level of a renderer at the current zoom. */
+  private lodOf(renderer: NodeRenderer): number {
+    const levels = renderer.lodLevels;
+    if (!levels || this.exporting || this.fullDetail) return 0;
+    let lod = 0;
+    for (const level of levels) if (this.viewport.zoom < level) lod++;
+    return lod;
+  }
+
+  private chipState(selected: boolean, dragging: boolean, hovered: boolean, lod: number): NodeDrawState {
+    const chip = this.chip[((selected ? 1 : 0) + (dragging ? 2 : 0)) as 0 | 1 | 2 | 3];
+    chip.hovered = hovered;
+    chip.region = hovered ? this.drawHover.region : null;
+    chip.lod = lod;
+    return chip.state;
+  }
+
   /** Display list of a node in its data state (cached) or its live, overridden state. */
   private listFor(i: number, selected: boolean, dragging: boolean): Cmd[] | null {
     const node = this.nodes[i] as FlowNode;
@@ -2424,20 +2745,48 @@ export class Engine {
     if (o && (o.w !== undefined || o.h !== undefined)) {
       // Mid-resize: the size changes every frame, so draw without caching.
       const recorder = new Recorder();
-      renderer.draw(this.liveNode(i), recorder, { selected, dragging });
+      const draw = this.drawState(renderer, node, selected, dragging);
+      renderer.draw(this.liveNode(i), recorder, draw.state);
       return recorder.cmds;
     }
     const cache = this.cacheFor(node);
     const revision = renderer.version?.(node);
-    if (!cache.list || cache.selected !== selected || cache.dragging !== dragging || cache.revision !== revision) {
+    const stale =
+      !cache.list || cache.selected !== selected || cache.dragging !== dragging || cache.revision !== revision ||
+      // Most renderers read none of these, and then nothing below is compared.
+      (cache.reads !== 0 &&
+        (((cache.reads & READ_HOVER) !== 0 && cache.hovered !== (this.drawHover.id === node.id)) ||
+          ((cache.reads & READ_REGION) !== 0 && cache.region !== (this.drawHover.id === node.id ? this.drawHover.region : null)) ||
+          ((cache.reads & READ_LOD) !== 0 && cache.lod !== this.lodOf(renderer))));
+    if (stale) {
       const recorder = new Recorder();
-      renderer.draw(node, recorder, { selected, dragging });
+      const draw = this.drawState(renderer, node, selected, dragging);
+      renderer.draw(node, recorder, draw.state);
+      // A picture may have been replaced by another one.
+      if (cache.images?.length) this.sweepImages();
       cache.list = recorder.cmds;
+      // What the same node showed hovered, or at another zoom level, is likely to be needed again.
+      const before = cache.revision === revision ? cache.images : null;
+      cache.images = before && recorder.images !== before && before.length <= MAX_KEPT_IMAGES ? [...new Set([...recorder.images, ...before])] : recorder.images;
+      if (cache.images.length > 0) this.nodeImages.set(node.id, cache.images);
+      else this.nodeImages.delete(node.id);
       cache.selected = selected;
       cache.dragging = dragging;
       cache.revision = revision;
+      cache.reads = draw.reads;
+      cache.hovered = draw.hovered;
+      cache.region = draw.region;
+      cache.lod = draw.lod;
     }
     return cache.list;
+  }
+
+  private drawState(renderer: NodeRenderer, node: FlowNode, selected: boolean, dragging: boolean): DrawState {
+    const draw = createDrawState(selected, dragging);
+    draw.hovered = this.drawHover.id === node.id;
+    draw.region = draw.hovered ? this.drawHover.region : null;
+    draw.lod = this.lodOf(renderer);
+    return draw;
   }
 
   private emitNode(i: number): void {
@@ -2453,7 +2802,7 @@ export class Engine {
     // Far zoomed out a node is only a few pixels: draw one flat chip instead of
     // replaying a display list whose parts are all smaller than a pixel.
     if (renderer.lodColor && Math.min(w, h) * this.s < LOD_CHIP_PX) {
-      const color = renderer.lodColor(node, { selected, dragging });
+      const color = renderer.lodColor(node, this.chipState(selected, dragging, this.drawHover.id === node.id, this.lodOf(renderer)));
       const radius = Math.min(w, h) * 0.12;
       this.emitRect(x, y, w, h, color, color, 0, [radius, radius, radius, radius], 0);
       return;
@@ -2484,6 +2833,40 @@ export class Engine {
     return { x: local.x + this.nodeX(index), y: local.y + this.nodeY(index), side: local.side };
   }
 
+  private boxOf(i: number): NodeBox {
+    return { x: this.nodeX(i), y: this.nodeY(i), width: this.nodeW(i), height: this.nodeH(i), rotation: this.turnOf(i) };
+  }
+
+  private turnOf(i: number): number {
+    const node = this.nodes[i] as FlowNode;
+    return this.rendererOf(node)?.rotation?.(node) ?? 0;
+  }
+
+  /** Where an edge attaches: its renderer's `ends`, or the handles. */
+  private endsOf(edge: FlowEdge, renderer: EdgeRenderer | undefined, si: number, ti: number): { a: HandlePosition; b: HandlePosition; floating: boolean } {
+    const ends = renderer?.ends;
+    if (ends) {
+      const own = ends === "floating" ? floatingEnds(this.boxOf(si), this.boxOf(ti)) : ends(edge, this.boxOf(si), this.boxOf(ti));
+      if (own && Number.isFinite(own.source.x + own.source.y + own.target.x + own.target.y)) {
+        return { a: own.source, b: own.target, floating: ends === "floating" };
+      }
+    }
+    return {
+      a: this.endpoint(this.nodes[si] as FlowNode, si, edge.sourceHandle, "source"),
+      b: this.endpoint(this.nodes[ti] as FlowNode, ti, edge.targetHandle, "target"),
+      floating: false,
+    };
+  }
+
+  /** The path an edge renderer's `route` gives, or null when the edge uses a built-in one. */
+  private routeOf(edge: FlowEdge, renderer: EdgeRenderer | undefined, a: HandlePosition, b: HandlePosition): EdgeGeometry | null {
+    if (!renderer?.route) return null;
+    const points = renderer.route(edge, { source: { x: a.x, y: a.y }, target: { x: b.x, y: b.y }, sourceSide: a.side, targetSide: b.side });
+    this.ownRoute.set(edge, points !== null);
+    // A point that is not a number would take the whole edge with it.
+    return points && routeGeometry([a, ...points.filter((p) => Number.isFinite(p.x + p.y)), b], renderer.borderRadius ?? 0);
+  }
+
   /** Cached routing for an edge, recomputed when either endpoint moved or changed. */
   private entryFor(edge: FlowEdge): EdgeCache | null {
     const si = this.nodeIndex.get(edge.source);
@@ -2495,46 +2878,417 @@ export class Engine {
     const sy = this.nodeY(si);
     const tx = this.nodeX(ti);
     const ty = this.nodeY(ti);
-    let entry = this.edgeCache.get(edge.id);
-    if (!entry || entry.version !== this.version || entry.edge !== edge || entry.source !== source || entry.target !== target || entry.sx !== sx || entry.sy !== sy || entry.tx !== tx || entry.ty !== ty) {
-      const renderer = this.edgeRendererOf(edge);
-      const center = renderer?.center?.(edge);
-      const a = this.endpoint(source, si, edge.sourceHandle, "source");
-      const b = this.endpoint(target, ti, edge.targetHandle, "target");
-      const geometry = edgePathGeometry(this.pathOf(edge, renderer), {
-        source: a, sourceSide: a.side, target: b, targetSide: b.side,
-        centerX: center?.x, centerY: center?.y,
-        borderRadius: renderer?.borderRadius ?? 5,
-        ...(renderer?.curvature !== undefined ? { curvature: renderer.curvature } : {}),
-        ...(renderer?.offset !== undefined
-          ? { offset: typeof renderer.offset === "function" ? renderer.offset(edge) : renderer.offset }
-          : {}),
-      });
-      const pts = geometry.points;
-      let minX = Infinity;
-      let minY = Infinity;
-      let maxX = -Infinity;
-      let maxY = -Infinity;
-      for (let i = 0; i < pts.length; i += 2) {
-        const px = pts[i] as number;
-        const py = pts[i + 1] as number;
-        if (px < minX) minX = px;
-        if (px > maxX) maxX = px;
-        if (py < minY) minY = py;
-        if (py > maxY) maxY = py;
-      }
-      entry = {
-        source, target, sx, sy, tx, ty, edge, version: this.version,
-        geometry,
-        decoration: null,
-        controls: null,
-        decorationSelected: false,
-        markers: this.markersOf(edge, geometry),
-        minX, minY, maxX, maxY,
-      };
-      this.edgeCache.set(edge.id, entry);
+    const slot = this.spacing?.slots.get(edge.id);
+    const cached = this.edgeCache.get(edge.id);
+    if (
+      cached && cached.version === this.version && cached.edge === edge && cached.source === source && cached.target === target &&
+      cached.sx === sx && cached.sy === sy && cached.tx === tx && cached.ty === ty &&
+      cached.slot === slot &&
+      // The same node objects have the same size, except while one is being resized.
+      (cached.more ? this.holds(cached.more, si, ti) : this.overrides.size === 0 || !this.resizing(source.id, target.id))
+    ) {
+      if (cached.more?.pending) this.unrouted = true;
+      return cached;
     }
+
+    const renderer = this.edgeRendererOf(edge);
+    const ends = this.endsOf(edge, renderer, si, ti);
+    const own = this.routeOf(edge, renderer, ends.a, ends.b);
+    const built = own ? { geometry: own, a: ends.a, b: ends.b, region: null, pending: false } : this.builtInPath(edge, renderer, ends, slot, si, ti);
+    const { geometry } = built;
+    const pts = geometry.points;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < pts.length; i += 2) {
+      const px = pts[i] as number;
+      const py = pts[i + 1] as number;
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (py < minY) minY = py;
+      if (py > maxY) maxY = py;
+    }
+    const entry: EdgeCache = {
+      source, target, sx, sy, tx, ty, edge, version: this.version, slot,
+      geometry,
+      more:
+        renderer?.ends !== undefined || slot || built.region || built.pending || this.resizing(source.id, target.id)
+          ? {
+              a: built.a,
+              b: built.b,
+              sw: this.nodeW(si),
+              sh: this.nodeH(si),
+              tw: this.nodeW(ti),
+              th: this.nodeH(ti),
+              ends: renderer?.ends !== undefined,
+              turn: renderer?.ends !== undefined ? this.turnOf(si) * 1000 + this.turnOf(ti) : 0,
+              region: built.region,
+              pending: built.pending,
+            }
+          : null,
+      decoration: null,
+      // Its pictures stay in use until the new decoration is recorded.
+      images: cached?.images ?? null,
+      controls: null,
+      decorationSelected: false,
+      markers: this.markersOf(edge, geometry),
+      minX, minY, maxX, maxY,
+    };
+    this.edgeCache.set(edge.id, entry);
     return entry;
+  }
+
+  /** Whether a route is still right for its nodes' sizes and rotation, and need not wait for a better one. */
+  private holds(more: EdgeExtra, si: number, ti: number): boolean {
+    return (
+      more.sw === this.nodeW(si) && more.sh === this.nodeH(si) && more.tw === this.nodeW(ti) && more.th === this.nodeH(ti) &&
+      (!more.ends || more.turn === this.turnOf(si) * 1000 + this.turnOf(ti)) &&
+      (!more.pending || this.routingBudget <= 0)
+    );
+  }
+
+  /** Whether either node has a size for the moment that is not its own. */
+  private resizing(source: string, target: string): boolean {
+    if (this.overrides.size === 0) return false;
+    const a = this.overrides.get(source);
+    const b = this.overrides.get(target);
+    return a?.w !== undefined || a?.h !== undefined || b?.w !== undefined || b?.h !== undefined;
+  }
+
+  /** How much further than usual an edge's `offset` takes it out of its nodes. Asked once per edge object. */
+  private offsetSlack(edge: FlowEdge, offset: NonNullable<EdgeRenderer["offset"]>): number {
+    const slack = (o: EdgeOffset) => (typeof o === "number" ? Math.max(0, o - 20) : Math.max(0, o.source - 20, o.target - 20));
+    if (typeof offset !== "function") return slack(offset);
+    let known = this.offsetSlacks.get(edge);
+    if (known === undefined) {
+      known = slack((offset as (edge: FlowEdge) => EdgeOffset)(edge));
+      this.offsetSlacks.set(edge, known);
+    }
+    return known;
+  }
+
+  private offsetOf(edge: FlowEdge, renderer: EdgeRenderer | undefined): { source: number; target: number } {
+    const offset = typeof renderer?.offset === "function" ? renderer.offset(edge) : renderer?.offset;
+    return typeof offset === "object" ? offset : { source: offset ?? 20, target: offset ?? 20 };
+  }
+
+  /** One of the built-in paths, with the edge's place among its neighbours applied. */
+  private builtInPath(
+    edge: FlowEdge,
+    renderer: EdgeRenderer | undefined,
+    ends: { a: HandlePosition; b: HandlePosition; floating: boolean },
+    slot: EdgeSlot | undefined,
+    si: number,
+    ti: number,
+  ): { geometry: EdgeGeometry; a: HandlePosition; b: HandlePosition; region: Box | null; pending: boolean } {
+    let { a, b } = ends;
+    if (slot) {
+      if (ends.floating) {
+        const moved = slot.lane !== 0 ? floatingEnds(this.boxOf(si), this.boxOf(ti), slot.lane) : null;
+        if (moved) ({ source: a, target: b } = moved);
+      } else {
+        a = this.slide(si, a, "source", slot.sourceAt, slot.sourceLane);
+        b = this.slide(ti, b, "target", slot.targetAt, slot.targetLane);
+      }
+    }
+    const path = this.pathOf(edge, renderer);
+    const center = renderer?.center?.(edge);
+    const offset = this.offsetOf(edge, renderer);
+    const input: RouteInput = {
+      source: a, sourceSide: a.side, target: b, targetSide: b.side,
+      centerX: center?.x, centerY: center?.y,
+      borderRadius: renderer?.borderRadius ?? 5,
+      offset,
+      ...(renderer?.curvature !== undefined ? { curvature: renderer.curvature } : {}),
+    };
+    const lane = slot?.lane ?? 0;
+    const clearance = this.options.edgeSpacing?.nodeClearance ?? 0;
+    // A bend the user placed is where it is for a reason.
+    const placed = center?.x !== undefined || center?.y !== undefined;
+    const stepped = path === "step" || path === "smoothstep";
+    if (!stepped || placed || (lane === 0 && clearance === 0 && (slot?.half ?? 0) === 0)) {
+      return { geometry: edgePathGeometry(path, input), a, b, region: null, pending: false };
+    }
+
+    const half = slot?.half ?? 0;
+    let points = simplifyOrthogonal(stepRoute(input).points);
+    if (half > 0 && !(points.length <= 4 && DIR[a.side].x === -DIR[b.side].x && DIR[a.side].y === -DIR[b.side].y)) {
+      // The path turns right outside the nodes: leave room there for the whole bundle.
+      const wider = { source: offset.source + half, target: offset.target + half };
+      input.offset = wider;
+      points = simplifyOrthogonal(stepRoute(input).points);
+    }
+    let changed = false;
+    let region: Box | null = null;
+    let pending = false;
+    if (clearance > 0) {
+      if (this.routingBudget > 0) {
+        const started = performance.now();
+        const runs = input.offset as { source: number; target: number };
+        const found = clearRoute({
+          source: a, target: b, sourceOffset: runs.source, targetOffset: runs.target,
+          clearance: clearance + half,
+          base: points,
+          own: [this.plainBox(si), this.plainBox(ti)],
+          nodesIn: (area) => this.nodesInWay(area, si, ti),
+        });
+        region = found.region;
+        if (found.points) {
+          points = found.points;
+          changed = true;
+        }
+        this.routingBudget -= performance.now() - started;
+      } else {
+        pending = true;
+        this.unrouted = true;
+      }
+    }
+    if (lane !== 0 && points.length > 3) {
+      points = shiftInterior(points, lane);
+      changed = true;
+    }
+    const geometry = changed ? routeGeometry(points, path === "step" ? 0 : (input.borderRadius ?? 5)) : edgePathGeometry(path, input);
+    return { geometry, a, b, region, pending };
+  }
+
+  /** Moves an attach point along its side: to a given place, or sideways by `lane` as far as the side allows. */
+  private slide(i: number, at: HandlePosition, end: "source" | "target", place: number | null, lane: number): HandlePosition {
+    const upright = at.side === "left" || at.side === "right";
+    const from = upright ? this.nodeY(i) : this.nodeX(i);
+    if (place !== null) return upright ? { ...at, y: from + place } : { ...at, x: from + place };
+    if (lane === 0) return at;
+    const along = lane * slideDirection(at.side, end);
+    return upright ? { ...at, y: at.y + along } : { ...at, x: at.x + along };
+  }
+
+  private plainBox(i: number): Box {
+    const x0 = this.nodeX(i);
+    const y0 = this.nodeY(i);
+    return { x0, y0, x1: x0 + this.nodeW(i), y1: y0 + this.nodeH(i) };
+  }
+
+  /** Nodes an edge between `si` and `ti` has to go around: not its own, not backgrounds, and not groups around its own. */
+  private nodesInWay(area: Box, si: number, ti: number): Box[] {
+    const found: number[] = [];
+    this.query(area.x0, area.y0, area.x1, area.y1, found);
+    const out: Box[] = [];
+    const surrounds = (b: Box, i: number) => b.x0 <= this.nodeX(i) && b.y0 <= this.nodeY(i) && b.x1 >= this.nodeX(i) + this.nodeW(i) && b.y1 >= this.nodeY(i) + this.nodeH(i);
+    for (const i of found) {
+      if (i === si || i === ti) continue;
+      const box = this.seenBoxes.get((this.nodes[i] as FlowNode).id);
+      if (!box || box.background || surrounds(box, si) || surrounds(box, ti)) continue;
+      out.push(box);
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------- spacing
+
+  /** Brings `edgeSpacing` up to date: looks for what changed, and works out only that again. */
+  private refreshSpacing(): void {
+    const options = this.options.edgeSpacing;
+    if (!options) return;
+    const old = this.spacing;
+    let rebuilt = !old || old.edges !== this.drawEdges || old.version !== this.version;
+
+    const areas: Box[] = [];
+    /** Nodes whose edges may lie differently, and those whose own shape or handles may have changed. */
+    const moved = new Set<string>();
+    const reshaped = new Set<string>();
+    const look = (id: string, i: number | undefined) => {
+      const before = this.seenBoxes.get(id);
+      if (i === undefined || this.hiddenFlags[i] === 1) {
+        if (!before) return;
+        this.seenBoxes.delete(id);
+        areas.push(before);
+        rebuilt = true;
+        return;
+      }
+      const now = this.plainBox(i);
+      const node = this.nodes[i] as FlowNode;
+      const background = (node.zIndex ?? 0) < 0;
+      const still = before !== undefined && before.x0 === now.x0 && before.y0 === now.y0 && before.x1 === now.x1 && before.y1 === now.y1 && before.background === background;
+      if (still && before.data === node.data) return;
+      if (!still) {
+        if (before) areas.push(before);
+        areas.push(now);
+      }
+      moved.add(id);
+      // An edge may have been waiting for this node.
+      if (!before) rebuilt = true;
+      else if (before.data !== node.data || Math.abs(before.x1 - before.x0 - now.x1 + now.x0) > 1e-3 || Math.abs(before.y1 - before.y0 - now.y1 + now.y0) > 1e-3) reshaped.add(id);
+      this.seenBoxes.set(id, { ...now, background, data: node.data });
+    };
+    if (rebuilt || old?.layout !== this.layoutStamp) {
+      for (let i = 0; i < this.nodes.length; i++) look((this.nodes[i] as FlowNode).id, i);
+      if (this.seenBoxes.size > this.nodes.length - this.hiddenCount) for (const id of [...this.seenBoxes.keys()]) if (!this.nodeIndex.has(id)) look(id, undefined);
+    } else {
+      for (const id of this.overrides.keys()) look(id, this.nodeIndex.get(id));
+    }
+    const state = rebuilt || !old ? this.groupEdges(options, old) : old;
+    state.layout = this.layoutStamp;
+    this.spacing = state;
+    if (!rebuilt && options.parallel && reshaped.size > 0) {
+      for (const bundle of state.bundles) {
+        const edge = bundle[0] as FlowEdge;
+        if (reshaped.has(edge.source) || reshaped.has(edge.target)) this.layOut(bundle, state, options.parallel);
+      }
+    }
+
+    if (options.distribute && (rebuilt || moved.size > 0)) {
+      // A node's order along a side depends on where its neighbours are.
+      const dirty = new Set<string>();
+      if (rebuilt) for (const id of state.byNode.keys()) dirty.add(id);
+      else {
+        for (const id of moved) {
+          const edges = state.byNode.get(id);
+          if (!edges) continue;
+          dirty.add(id);
+          for (const edge of edges) dirty.add(edge.source === id ? edge.target : edge.source);
+        }
+      }
+      for (const id of dirty) this.distribute(id, state, options.distribute);
+    }
+    if (options.nodeClearance && areas.length > 0) {
+      const all = areas.length > MANY_MOVED;
+      for (const entry of this.edgeCache.values()) {
+        const r = entry.more?.region;
+        if (r && (all || areas.some((b) => b.x0 <= r.x1 && b.x1 >= r.x0 && b.y0 <= r.y1 && b.y1 >= r.y0))) (entry.more as EdgeExtra).pending = true;
+      }
+    }
+  }
+
+  /** Sets an edge's slot, keeping the old object when nothing changed so its route stays cached. */
+  private setSlot(state: SpacingState, id: string, change: Partial<EdgeSlot>): void {
+    const old = state.slots.get(id);
+    const next: EdgeSlot = { ...(old ?? { lane: 0, half: 0, sourceLane: 0, targetLane: 0, sourceAt: null, targetAt: null }), ...change };
+    if (old && (Object.keys(next) as (keyof EdgeSlot)[]).every((key) => old[key] === next[key])) return;
+    state.slots.set(id, next);
+  }
+
+  /** Which edges belong together. Depends on the edges and on which nodes exist, not on where they are. */
+  private groupEdges(options: SpacingOptions, old: SpacingState | null): SpacingState {
+    const state: SpacingState = { edges: this.drawEdges, version: this.version, layout: -1, byNode: new Map(), bundles: [], slots: new Map() };
+    const bundles = new Map<string, FlowEdge[]>();
+    const add = (map: Map<string, FlowEdge[]>, key: string, edge: FlowEdge) => {
+      const list = map.get(key);
+      if (list) list.push(edge);
+      else map.set(key, [edge]);
+    };
+    for (const edge of this.drawEdges) {
+      const si = this.nodeIndex.get(edge.source);
+      const ti = this.nodeIndex.get(edge.target);
+      if (si === undefined || ti === undefined || this.hasOwnRoute(edge, si, ti)) continue;
+      const previous = old?.version === this.version ? old.slots.get(edge.id) : undefined;
+      if (previous) state.slots.set(edge.id, previous);
+      if (options.distribute) {
+        if (!this.edgeRendererOf(edge)?.ends) {
+          add(state.byNode, edge.source, edge);
+          if (edge.target !== edge.source) add(state.byNode, edge.target, edge);
+        } else if (previous) {
+          // It had handles before, and a place along them.
+          this.setSlot(state, edge.id, { sourceAt: null, targetAt: null });
+        }
+      }
+      if (options.parallel) add(bundles, edge.source < edge.target ? JSON.stringify([edge.source, edge.target]) : JSON.stringify([edge.target, edge.source]), edge);
+    }
+    if (!options.parallel) return state;
+    for (const bundle of bundles.values()) {
+      if (bundle.length > 1) {
+        state.bundles.push(bundle);
+        this.layOut(bundle, state, options.parallel);
+      } else {
+        const edge = bundle[0] as FlowEdge;
+        if (state.slots.has(edge.id)) this.setSlot(state, edge.id, { lane: 0, half: 0, sourceLane: 0, targetLane: 0 });
+      }
+    }
+    return state;
+  }
+
+  /** Gives each edge between the same two nodes its lane. Depends on the nodes' sizes and handles. */
+  private layOut(bundle: readonly FlowEdge[], state: SpacingState, parallel: number): void {
+    const count = bundle.length;
+    // Lanes are counted in one direction, whichever way each edge points.
+    const forward = (edge: FlowEdge) => (edge.source === (bundle[0] as FlowEdge).source ? 1 : -1);
+    const sharing = new Map<string, { edge: FlowEdge; end: "source" | "target" }[]>();
+    const room = new Map<string, number>();
+    for (const edge of bundle) {
+      const si = this.nodeIndex.get(edge.source) as number;
+      const ti = this.nodeIndex.get(edge.target) as number;
+      const { a, b } = this.endsOf(edge, this.edgeRendererOf(edge), si, ti);
+      for (const [end, at, i] of [["source", a, si], ["target", b, ti]] as const) {
+        const x = at.x - this.nodeX(i);
+        const y = at.y - this.nodeY(i);
+        const key = `${i}|${at.side}|${x.toFixed(2)}|${y.toFixed(2)}`;
+        const list = sharing.get(key);
+        if (list) list.push({ edge, end });
+        else sharing.set(key, [{ edge, end }]);
+        const upright = at.side === "left" || at.side === "right";
+        const along = upright ? y : x;
+        room.set(key, Math.max(0, Math.min(along, (upright ? this.nodeH(i) : this.nodeW(i)) - along) - 4));
+      }
+    }
+    const half = laneOffset(count - 1, count, parallel);
+    const ends = new Map<string, { sourceLane: number; targetLane: number }>();
+    for (const edge of bundle) ends.set(edge.id, { sourceLane: 0, targetLane: 0 });
+    for (const [key, list] of sharing) {
+      // Edges that attach in different places (table rows, say) are apart there already.
+      const gap = list.length > 1 ? Math.min(parallel, ((room.get(key) as number) * 2) / (list.length - 1)) : 0;
+      list.forEach(({ edge, end }, j) => {
+        const lanes = ends.get(edge.id) as { sourceLane: number; targetLane: number };
+        lanes[end === "source" ? "sourceLane" : "targetLane"] = laneOffset(j, list.length, gap) * forward(edge) + 0;
+      });
+    }
+    bundle.forEach((edge, k) => {
+      this.setSlot(state, edge.id, { lane: laneOffset(k, count, parallel) * forward(edge) + 0, half, ...(ends.get(edge.id) as { sourceLane: number; targetLane: number }) });
+    });
+  }
+
+  /** Whether the edge's renderer gives it a path of its own, which spacing leaves alone. */
+  private hasOwnRoute(edge: FlowEdge, si: number, ti: number): boolean {
+    const renderer = this.edgeRendererOf(edge);
+    if (!renderer?.route) return false;
+    const known = this.ownRoute.get(edge);
+    if (known !== undefined) return known;
+    const { a, b } = this.endsOf(edge, renderer, si, ti);
+    return this.routeOf(edge, renderer, a, b) !== null;
+  }
+
+  /** Spreads the edges of one node along the sides they attach to. */
+  private distribute(id: string, state: SpacingState, options: { gap: number | null; padding: number }): void {
+    const i = this.nodeIndex.get(id);
+    const edges = state.byNode.get(id);
+    if (i === undefined || !edges) return;
+    const sides: Record<Side, { edge: FlowEdge; end: "source" | "target"; far: number; lane: number }[]> = { left: [], right: [], top: [], bottom: [] };
+    for (const edge of edges) {
+      for (const end of ["source", "target"] as const) {
+        if (edge[end] !== id) continue;
+        const other = this.nodeIndex.get(end === "source" ? edge.target : edge.source);
+        if (other === undefined) continue;
+        const { side } = this.endpoint(this.nodes[i] as FlowNode, i, end === "source" ? edge.sourceHandle : edge.targetHandle, end);
+        const upright = side === "left" || side === "right";
+        sides[side].push({
+          edge,
+          end,
+          // In the order the other nodes lie, lines fan out without crossing.
+          far: upright ? this.nodeY(other) + this.nodeH(other) / 2 : this.nodeX(other) + this.nodeW(other) / 2,
+          lane: (state.slots.get(edge.id)?.lane ?? 0) * slideDirection(side, end),
+        });
+      }
+    }
+    for (const side of ["left", "right", "top", "bottom"] as const) {
+      const list = sides[side];
+      const length = side === "left" || side === "right" ? this.nodeH(i) : this.nodeW(i);
+      const spread = list.length > 1;
+      if (spread) list.sort((p, q) => p.far - q.far || p.lane - q.lane);
+      const places = spread ? spreadAlong(list.length, length, options) : [null];
+      list.forEach(({ edge, end }, k) => {
+        const place = places[k] as number | null;
+        if (place === null && !state.slots.has(edge.id)) return;
+        this.setSlot(state, edge.id, end === "source" ? { sourceAt: place } : { targetAt: place });
+      });
+    }
   }
 
   /**
@@ -2571,24 +3325,36 @@ export class Engine {
   private collectEdges(x0: number, y0: number, x1: number, y1: number): void {
     const visible = this.visibleEdges;
     visible.length = 0;
+    const spacing = this.options.edgeSpacing;
+    const detours = spacing !== null && spacing.nodeClearance > 0;
     for (const edge of this.drawEdges) {
       const si = this.nodeIndex.get(edge.source);
       const ti = this.nodeIndex.get(edge.target);
       if (si === undefined || ti === undefined) continue;
       // Cheap reject on the two node boxes (plus routing slack) before any geometry work.
-      const pad = 60;
       const sx = this.nodeX(si);
       const sy = this.nodeY(si);
       const tx = this.nodeX(ti);
       const ty = this.nodeY(ti);
-      const center = this.edgeRendererOf(edge)?.center?.(edge);
+      const renderer = this.edgeRendererOf(edge);
+      const center = renderer?.center?.(edge);
+      let pad = EDGE_SLACK;
+      if (renderer?.offset !== undefined) pad += this.offsetSlack(edge, renderer.offset);
+      if (spacing) pad += detours ? DETOUR_SLACK : 2 * (this.spacing?.slots.get(edge.id)?.half ?? 0);
+      // The route may go anywhere: only its own box can tell.
+      const anywhere = center?.x !== undefined || center?.y !== undefined || renderer?.route !== undefined;
       if (
-        center?.x === undefined && center?.y === undefined &&
+        !anywhere &&
         (Math.max(sx + this.nodeW(si), tx + this.nodeW(ti)) + pad < x0 || Math.min(sx, tx) - pad > x1 ||
           Math.max(sy + this.nodeH(si), ty + this.nodeH(ti)) + pad < y0 || Math.min(sy, ty) - pad > y1)
       ) continue;
       const entry = this.entryFor(edge);
-      if (entry) visible.push(entry);
+      if (!entry) continue;
+      if (
+        (anywhere || detours) &&
+        (entry.maxX + EDGE_SLACK < x0 || entry.minX - EDGE_SLACK > x1 || entry.maxY + EDGE_SLACK < y0 || entry.minY - EDGE_SLACK > y1)
+      ) continue;
+      visible.push(entry);
     }
   }
 
@@ -2764,7 +3530,9 @@ export class Engine {
       const recorder = new Recorder();
       this.recordLabel(entry.edge, entry.geometry, recorder);
       renderer?.decorate?.(entry.edge, entry.geometry, recorder, { selected });
+      if (entry.images?.length) this.sweepImages();
       entry.decoration = recorder.cmds;
+      entry.images = recorder.images;
       entry.controls = null;
       entry.decorationSelected = selected;
     }
@@ -2819,7 +3587,11 @@ export class Engine {
     if (connect) {
       const i = this.nodeIndex.get(connect.nodeId);
       if (i !== undefined) {
-        const from = this.endpoint(this.nodes[i] as FlowNode, i, connect.handle.id, connect.handle.type);
+        const moving = this.press?.reconnect ? this.edgeCache.get(this.press.reconnect.edge.id)?.more : undefined;
+        // An edge with its own attach points keeps the one that is not being moved.
+        const from = moving?.ends
+          ? this.press?.reconnect?.end === "source" ? moving.b : moving.a
+          : this.endpoint(this.nodes[i] as FlowNode, i, connect.handle.id, connect.handle.type);
         let to: XY = connect.to;
         let toSide: Side = OPPOSITE[from.side];
         // Snap to a target only when it may be connected; a rejected one keeps the line on the pointer.
@@ -2865,6 +3637,8 @@ export class Engine {
   /** Set during a frame when something on screen needs continuous redraws. */
   private animating = false;
   private frameTime = 0;
+  /** Some edges still wait for a route around the nodes. */
+  private unrouted = false;
 
   private render(retried: boolean): void {
     if (this.destroyed || this.contextLost) return;
@@ -2923,6 +3697,9 @@ export class Engine {
     });
     sorted.sort((a, b) => (orders[a] as number) - (orders[b] as number) || (visible[a] as number) - (visible[b] as number));
 
+    this.routingBudget = this.exporting ? Infinity : ROUTING_BUDGET_MS;
+    this.unrouted = false;
+    this.refreshSpacing();
     this.collectEdges(x0, y0, x1, y1);
 
     // Without edge layers this is the single edge pass of earlier versions.
@@ -2940,17 +3717,28 @@ export class Engine {
     this.emitEdgeDecorations();
     this.emitInteraction();
 
-    if (this.atlas.full && !retried) {
-      // Out of atlas space: drop everything cached and redraw what is on screen now.
-      this.atlas.reset();
+    if ((this.atlas.full || this.batch.pathsFull) && !retried) {
+      // Out of atlas (or shape) space: drop everything cached and redraw what is on screen now.
+      if (this.atlas.full) this.atlas.reset();
+      if (this.batch.pathsFull) this.batch.resetPaths();
       this.render(true);
       return;
     }
 
-    this.batch.present(this.atlas, this.deviceWidth, this.deviceHeight);
+    try {
+      this.batch.present(this.atlas, this.deviceWidth, this.deviceHeight);
+    } catch (error) {
+      // Nothing compiles on a lost context; its own events take care of that.
+      if (this.gl?.isContextLost()) return;
+      const failed = this.callbacks.onRendererFailed;
+      if (!failed || this.exporting) throw error;
+      this.contextLost = true;
+      queueMicrotask(() => failed(error instanceof Error ? error : new Error(String(error))));
+      return;
+    }
     if (this.exporting) return;
 
-    if (this.atlas.rasterised >= RASTER_BUDGET || this.animating) this.requestRender();
+    if (this.atlas.rasterised >= RASTER_BUDGET || this.animating || this.unrouted) this.requestRender();
 
     this.stats = {
       frameMs: performance.now() - started,
@@ -2967,9 +3755,31 @@ export class Engine {
 
   // -------------------------------------------------------------- export
 
+  /** The nodes, and the edges that may run outside of them. */
+  private exportBounds(): Rect | null {
+    const bounds = this.boundsOf();
+    if (!bounds) return null;
+    this.routingBudget = Infinity;
+    this.refreshSpacing();
+    let x0 = bounds.x;
+    let y0 = bounds.y;
+    let x1 = x0 + bounds.width;
+    let y1 = y0 + bounds.height;
+    for (const edge of this.drawEdges) {
+      if (!this.options.edgeSpacing && !this.edgeRendererOf(edge)?.route) continue;
+      const entry = this.entryFor(edge);
+      if (!entry) continue;
+      x0 = Math.min(x0, entry.minX);
+      y0 = Math.min(y0, entry.minY);
+      x1 = Math.max(x1, entry.maxX);
+      y1 = Math.max(y1, entry.maxY);
+    }
+    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  }
+
   /** Renders the whole diagram off-screen and returns it as a PNG data URL. */
   toPng(options: ImageExportOptions = {}): string {
-    const bounds = this.boundsOf();
+    const bounds = this.exportBounds();
     if (!bounds) throw new Error("thoth-flow: nothing to export");
     const padding = options.padding ?? 40;
     const width = bounds.width + padding * 2;
@@ -2977,11 +3787,13 @@ export class Engine {
     // Stay inside what browsers allow for a single canvas.
     const scale = Math.min(options.scale ?? 1, MAX_EXPORT_PX / width, MAX_EXPORT_PX / height);
 
-    const saved = { viewport: this.viewport, cssWidth: this.cssWidth, cssHeight: this.cssHeight, deviceWidth: this.deviceWidth, deviceHeight: this.deviceHeight, dpr: this.dpr, textScale: this.textScale, press: this.press, selNodes: this.selNodes, selEdges: this.selEdges };
+    const saved = { viewport: this.viewport, cssWidth: this.cssWidth, cssHeight: this.cssHeight, deviceWidth: this.deviceWidth, deviceHeight: this.deviceHeight, dpr: this.dpr, textScale: this.textScale, press: this.press, selNodes: this.selNodes, selEdges: this.selEdges, drawHover: this.drawHover };
     const output = document.createElement("canvas");
+    const edgeCache = this.edgeCache;
     this.exporting = true;
     try {
       this.press = null;
+      this.drawHover = { id: null, region: null };
       this.selNodes = new Set();
       this.selEdges = new Set();
       this.dpr = 1;
@@ -2990,7 +3802,8 @@ export class Engine {
       this.deviceWidth = Math.max(1, Math.round(width * scale));
       this.deviceHeight = Math.max(1, Math.round(height * scale));
       this.viewport = { x: (padding - bounds.x) * scale, y: (padding - bounds.y) * scale, zoom: scale };
-      this.edgeCache.clear();
+      // Edges are drawn unselected here: work on copies, so the ones on screen stay as they are.
+      this.edgeCache = new Map([...edgeCache].map(([id, entry]) => [id, { ...entry, more: entry.more && { ...entry.more } }]));
       this.render(false);
 
       output.width = this.deviceWidth;
@@ -3006,7 +3819,7 @@ export class Engine {
     } finally {
       Object.assign(this, saved);
       this.exporting = false;
-      this.edgeCache.clear();
+      this.edgeCache = edgeCache;
       this.requestRender();
     }
     return output.toDataURL("image/png");
@@ -3014,20 +3827,21 @@ export class Engine {
 
   /** Builds a vector SVG of the whole diagram from the same display lists the GPU draws. */
   toSvg(options: ImageExportOptions = {}): string {
-    const bounds = this.boundsOf();
+    const bounds = this.exportBounds();
     if (!bounds) throw new Error("thoth-flow: nothing to export");
     const padding = options.padding ?? 40;
     const width = bounds.width + padding * 2;
     const height = bounds.height + padding * 2;
     const order = this.nodes.map((_, i) => i).filter((i) => this.hiddenFlags[i] !== 1).sort((a, b) => ((this.nodes[a] as FlowNode).zIndex ?? 0) - ((this.nodes[b] as FlowNode).zIndex ?? 0) || a - b);
 
+    const defs = new SvgDefs(this.images);
     const nodeMarkup = (i: number): string => {
       const node = this.nodes[i] as FlowNode;
       const renderer = this.rendererOf(node);
       if (!renderer) return "";
       const recorder = new Recorder();
-      renderer.draw(node, recorder, { selected: false, dragging: false });
-      const body = commandsToSvg(recorder.cmds, this.nodeX(i), this.nodeY(i));
+      renderer.draw(node, recorder, createDrawState(false, false).state);
+      const body = commandsToSvg(recorder.cmds, this.nodeX(i), this.nodeY(i), defs);
       const degrees = renderer.rotation?.(node) ?? 0;
       if (degrees === 0) return body;
       return `<g transform="rotate(${degrees} ${this.nodeX(i) + this.nodeW(i) / 2} ${this.nodeY(i) + this.nodeH(i) / 2})">${body}</g>`;
@@ -3065,7 +3879,7 @@ export class Engine {
         const recorder = new Recorder();
         this.recordLabel(edge, entry.geometry, recorder);
         renderer?.decorate?.(edge, entry.geometry, recorder, { selected: false });
-        labels += commandsToSvg(recorder.cmds, 0, 0);
+        labels += commandsToSvg(recorder.cmds, 0, 0, defs);
       }
     }
     this.selEdges = savedSelection;
@@ -3073,7 +3887,7 @@ export class Engine {
     const background = options.backgroundColor ? `<rect x="${bounds.x - padding}" y="${bounds.y - padding}" width="${width}" height="${height}" fill="${options.backgroundColor}"/>` : "";
     return (
       `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${bounds.x - padding} ${bounds.y - padding} ${width} ${height}">` +
-      background + linesBelow + below + lines + above + linesAbove + labels +
+      defs.markup() + background + linesBelow + below + lines + above + linesAbove + labels +
       "</svg>"
     );
   }
@@ -3089,6 +3903,8 @@ export class Engine {
     cancelAnimationFrame(this.raf);
     cancelAnimationFrame(this.animation);
     if (this.settleTimer) clearTimeout(this.settleTimer);
+    if (this.sweepTimer) clearTimeout(this.sweepTimer);
+    this.images.destroy();
     this.resizeObserver.disconnect();
     const canvas = this.canvas;
     canvas.removeEventListener("pointerdown", this.onPointerDown);
