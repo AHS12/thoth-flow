@@ -1,6 +1,6 @@
 ---
 title: Edge paths, arrowheads and labels
-description: Bezier, straight and step paths, dashed lines, arrowheads at either end, text labels, and hidden edges.
+description: Bezier, straight and step paths, your own routes with draggable bends, floating ends, space between edges, dashed lines, arrowheads, and text labels.
 ---
 
 Everything on this page is set on the edge data or on an edge renderer, and costs nothing for edges that do not use it.
@@ -22,7 +22,13 @@ const edgeTypes = {
 }
 ```
 
-`offset` is XY Flow's `pathOptions.offset`: how far a step or smooth-step path runs straight out of each handle before it turns. Raise it to make room for decorations that sit next to the handles, such as cardinality badges.
+`offset` is XY Flow's `pathOptions.offset`: how far a step or smooth-step path runs straight out of each handle before it turns. Raise it to make room for decorations that sit next to the handles, such as cardinality badges. Give `{ source, target }` for a different run at each end:
+
+```ts
+offset: { source: 60, target: 15 }
+// or per edge
+offset: (edge) => (edge.data.badge ? { source: 60, target: 15 } : 20)
+```
 
 Or set an edge's `type` to a shape name. When `edgeTypes` has no renderer of that name, the edge takes that shape and the `default` renderer's style, the way XY Flow's built-in edge types work:
 
@@ -33,6 +39,104 @@ Or set an edge's `type` to a shape name. When `edgeTypes` has no renderer of tha
 Smooth step stays the default because it is the cheapest curve to draw. A bezier edge is drawn as more line segments than a smooth step one when zoomed in; zoomed out, segments shorter than about a pixel are merged, so the cost there is close to smooth step.
 
 The geometry functions are exported for your own renderers and exports: `smoothStepGeometry`, `stepGeometry`, `straightGeometry`, `bezierGeometry`, `simpleBezierGeometry` and `edgePathGeometry(type, input)`.
+
+## Your own route
+
+`route` gives the points between the two ends. The edge is drawn straight through them, with `borderRadius` rounding the corners. Return any number of points, or `null` to use the edge's `path`.
+
+```ts
+const edgeTypes = {
+  bent: {
+    style: () => ({ color: grey, width: 2 }),
+    borderRadius: 14,
+    route: (edge) => edge.data.bends ?? null,
+  },
+}
+```
+
+The second argument is `{ source, target, sourceSide, targetSide }`, where the edge attaches. Arrowheads point along the last segment, the label sits halfway along the route, and hit testing, `decorate` and both exports follow it. `route` runs when the edge changes or one of its nodes moves, not per frame.
+
+### Draggable bends
+
+Return one control per bend, and move the bend that `onEdgeControlDrag` names:
+
+```tsx
+const edgeTypes = {
+  bent: {
+    style: () => ({ color: grey, width: 2 }),
+    borderRadius: 14,
+    route: (edge) => edge.data.bends,
+    controls: (edge) => edge.data.bends.map((bend, i) => ({ id: `bend-${i}`, ...bend, radius: 7 })),
+    decorate(edge, geometry, p, { selected }) {
+      if (selected) for (const b of edge.data.bends) p.ellipse(b.x - 6, b.y - 6, 12, 12, { fill: white, stroke: accent, strokeWidth: 2 })
+    },
+  },
+}
+
+const onEdgeControlDrag = ({ edge, index, x, y }) =>
+  setEdges((edges) => edges.map((e) => (e.id === edge.id ? { ...e, data: { bends: e.data.bends.map((b, i) => (i === index ? { x, y } : b)) } } : e)))
+```
+
+`index` is the control's place in the list `controls` returned, and `x`, `y` is where it is now in flow units.
+
+## Floating ends
+
+By default an edge attaches where the node renderer's `handle` says. With `ends: 'floating'` it attaches to the node's outline instead, on the side facing the other node, and follows while either node is dragged. Rotated nodes work too.
+
+```ts
+const edgeTypes = {
+  floating: {
+    style: () => ({ color: grey, width: 2 }),
+    path: 'straight',
+    ends: 'floating',
+  },
+}
+```
+
+`ends` can also be a function that returns the two attach points in flow units, or `null` for the handles. It gets both nodes' boxes, `{ x, y, width, height, rotation }`:
+
+```ts
+ends(edge, a, b) {
+  const right = a.x + a.width / 2 < b.x + b.width / 2
+  return {
+    source: { x: right ? a.x + a.width : a.x, y: a.y + a.height / 2, side: right ? 'right' : 'left' },
+    target: { x: right ? b.x : b.x + b.width, y: b.y + b.height / 2, side: right ? 'left' : 'right' },
+  }
+}
+```
+
+It runs during drags, for the edges of the moving nodes only. The same outline point is available as `floatingEnds(source, target)`.
+
+The geometry passed to `decorate` and `controls` has `startAngle` and `endAngle`, the direction each end points in radians, for drawing end caps of your own.
+
+## Space between edges
+
+`edgeSpacing` is an option of the canvas. Its three parts are off by default and work together:
+
+```tsx
+<ThothFlow edgeSpacing={{ parallel: 14, distribute: true, nodeClearance: 18 }} />
+```
+
+**Edges between the same two nodes** are drawn on top of each other unless `parallel` gives them a gap. The direction of each edge does not matter.
+
+```ts
+edgeSpacing: { parallel: 14 }
+```
+
+**Edges sharing a side of a node** are spread along that side by `distribute`, in the order of the nodes at their other ends, so they do not cross on the way in. Use an object to choose the `gap` between them, centred on the side, and the `padding` kept free at the corners (default 8).
+
+```ts
+edgeSpacing: { distribute: true }
+edgeSpacing: { distribute: { gap: 12, padding: 10 } }
+```
+
+**Nodes in the way** are passed at a distance of at least `nodeClearance` by `step` and `smoothstep` edges. Groups (negative `zIndex`) do not count as in the way. When there is no way around, the edge keeps its ordinary path.
+
+```ts
+edgeSpacing: { nodeClearance: 18 }
+```
+
+Labels, arrowheads, decorations, hit testing and exports follow the moved lines. An edge with its own `route` stays exactly as returned. Edges with `ends` are not moved by `distribute`; `parallel` still keeps them apart. Only edges around nodes that changed are worked out again. Turning `nodeClearance` on for thousands of edges at once takes a few frames; until an edge has had its turn it shows its ordinary path.
 
 ## Dashed lines
 

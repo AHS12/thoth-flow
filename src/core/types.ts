@@ -297,6 +297,46 @@ export interface IconDef {
   strokeWidth: number;
 }
 
+/** Look of a painter path. Give a `fill`, a `stroke` or both; the stroke is drawn on top, centred on the outline. */
+export interface PathStyle {
+  fill?: RGBA | undefined;
+  stroke?: RGBA | undefined;
+  /** In flow units, whatever the path is scaled by. Default 1. */
+  strokeWidth?: number | undefined;
+  /** Default "nonzero". */
+  fillRule?: "nonzero" | "evenodd" | undefined;
+  /** Default "miter" (limit 10). Points inside a curve always join smoothly. */
+  lineJoin?: "miter" | "round" | "bevel" | undefined;
+  /** Default "butt". */
+  lineCap?: "butt" | "round" | "square" | undefined;
+  /** `[dash, gap]` in flow units, like `EdgeStyle.strokeDasharray`. */
+  dash?: readonly [dash: number, gap: number] | undefined;
+}
+
+export interface PathOptions extends PathStyle {
+  /**
+   * Width and height of the box the path data was written in; it is stretched to the
+   * given size. Without it the data is in flow units and only moved to (x, y).
+   */
+  viewBox?: readonly [width: number, height: number] | undefined;
+  /** Scale both ways by the same amount and centre the path in the box, instead of stretching it. */
+  preserveAspect?: boolean | undefined;
+}
+
+/** A picture: a URL (also `data:` and `blob:`), or something already loaded. */
+export type ImageSource = string | HTMLImageElement | ImageBitmap | HTMLCanvasElement;
+
+export interface ImageStyle {
+  /** How the picture fills its box, as CSS `object-fit`. Default "fill". */
+  fit?: "fill" | "contain" | "cover" | undefined;
+  /** Clips to a rounded rectangle: one radius, or [topLeft, topRight, bottomRight, bottomLeft]. */
+  radius?: number | readonly [number, number, number, number] | undefined;
+  /** 0 to 1. Default 1. */
+  opacity?: number | undefined;
+  /** Fills the box while the picture loads, and when it cannot be shown. Default: nothing. */
+  placeholder?: RGBA | undefined;
+}
+
 /**
  * Drawing surface handed to node and edge renderers. Coordinates are in flow
  * units relative to the node's top-left corner (or absolute for edges).
@@ -309,12 +349,42 @@ export interface Painter {
   /** `yCenter` is the vertical centre of the line box, as in CSS. Returns the drawn width. */
   text(str: string, x: number, yCenter: number, style: TextStyle): number;
   icon(icon: IconDef, x: number, y: number, size: number, color: RGBA): void;
+  /**
+   * Fills and / or strokes SVG path data. With `viewBox` the path is stretched to `w` x `h`
+   * at (x, y); without it `d` is in flow units, moved to (x, y), and `w` / `h` are not used.
+   */
+  path(d: string, x: number, y: number, w: number, h: number, style: PathOptions): void;
+  /** An ellipse filling the box. */
+  ellipse(x: number, y: number, w: number, h: number, style: PathStyle): void;
+  /** Straight lines through the points; `closed` joins the last one to the first. */
+  polyline(points: readonly XY[], style: PathStyle & { closed?: boolean | undefined }): void;
+  /**
+   * A picture. It loads in the background: the placeholder is drawn first and the canvas
+   * redraws by itself when the picture is ready. Sources are shared by everything that
+   * draws them; one that is changed in place (a canvas) is not read again.
+   */
+  image(src: ImageSource, x: number, y: number, w: number, h: number, style?: ImageStyle): void;
   measureText(str: string, font: FontSpec): number;
 }
 
 export interface NodeDrawState {
   selected: boolean;
   dragging: boolean;
+  /**
+   * True while the pointer is over the node. A node redraws when this changes only if its
+   * renderer read it, and the same goes for `hoveredRegion` and `lod`.
+   */
+  hovered: boolean;
+  /** The `hitRegion` name under the pointer, or null. */
+  hoveredRegion: string | null;
+  /** Index into the renderer's `lodLevels`; 0 is the most detailed, and always 0 without `lodLevels`. */
+  lod: number;
+}
+
+/** A node as it is shown now, in flow units. */
+export interface NodeBox extends Rect {
+  /** Degrees about the centre, from the renderer's `rotation`. */
+  rotation: number;
 }
 
 export interface HandlePosition extends XY {
@@ -353,6 +423,11 @@ export interface NodeRenderer<N extends FlowNode = FlowNode> {
    * few pixels big. Omit to always replay the full display list.
    */
   lodColor?(node: N, state: NodeDrawState): RGBA;
+  /**
+   * Zoom levels where the drawing gets simpler, highest first. With `[0.6, 0.3]`,
+   * `state.lod` is 0 from zoom 0.6 up, 1 from 0.3 up to 0.6, and 2 below 0.3.
+   */
+  lodLevels?: readonly number[];
   /** Anchor an edge attaches to, relative to the node's top-left corner. */
   handle?(node: N, handleId: string | null | undefined, kind: "source" | "target"): HandlePosition | null;
   /** Handles a connection can be dragged from / dropped on. */
@@ -377,6 +452,12 @@ export interface EdgeGeometry {
   length: number;
   labelX: number;
   labelY: number;
+  /**
+   * Direction each end points, out of the path, in radians (0 is right, positive is clockwise
+   * on screen): where an arrowhead drawn at that end points.
+   */
+  startAngle: number;
+  endAngle: number;
   pointAt(distance: number): XY;
 }
 
@@ -410,6 +491,41 @@ export interface EdgeControl {
   radius: number;
 }
 
+/** Length of the straight run out of the handles, for both ends or each. */
+export type EdgeOffset = number | { source: number; target: number };
+
+/** Attach points returned by an edge renderer's `ends`. */
+export interface EdgeEnds {
+  source: HandlePosition;
+  target: HandlePosition;
+}
+
+/** What an edge renderer's `route` is given. */
+export interface RouteEnds {
+  source: XY;
+  target: XY;
+  sourceSide: Side;
+  targetSide: Side;
+}
+
+/** Space between edges and around nodes, in flow units. Everything is off by default. */
+export interface EdgeSpacing {
+  /** Gap between edges that join the same two nodes. Default 0 (off). */
+  parallel?: number | undefined;
+  /** Spreads the edges that share a side of a node along that side. */
+  distribute?:
+    | boolean
+    | {
+        /** Gap between attach points, centred on the side. Default: spread over the whole side. */
+        gap?: number | undefined;
+        /** Space kept free at the corners. Default 8. */
+        padding?: number | undefined;
+      }
+    | undefined;
+  /** Smallest gap between a step or smooth-step edge and the nodes it passes. Default 0 (off). */
+  nodeClearance?: number | undefined;
+}
+
 export interface EdgeRenderer<E extends FlowEdge = FlowEdge> {
   style(edge: E, state: EdgeDrawState): EdgeStyle;
   /** Shape of the path. Default "smoothstep". */
@@ -420,11 +536,24 @@ export interface EdgeRenderer<E extends FlowEdge = FlowEdge> {
   curvature?: number;
   /**
    * Length of the straight run out of each handle before a step or smooth-step path
-   * turns, as XY Flow's `pathOptions.offset`. Default 20. A function picks it per edge.
+   * turns, as XY Flow's `pathOptions.offset`. Default 20. Give `{ source, target }` for a
+   * different run at each end. A function picks it per edge.
    */
-  offset?: number | ((edge: E) => number);
+  offset?: EdgeOffset | ((edge: E) => EdgeOffset);
   /** Optional user-set bend position, mirroring XY Flow's centerX / centerY. */
   center?(edge: E): { x?: number | undefined; y?: number | undefined };
+  /**
+   * Where the two ends attach, in flow units, instead of the nodes' handles. Also runs
+   * during drags, for the edges of the moving nodes. Return null to use the handles.
+   * "floating" attaches to the node's outline where it faces the other node.
+   */
+  ends?: "floating" | ((edge: E, source: NodeBox, target: NodeBox) => EdgeEnds | null);
+  /**
+   * The points between the two ends, in flow units: the edge is drawn straight through
+   * them, with `borderRadius` rounding the corners (default 0 here). Any number of points;
+   * return null to use `path`.
+   */
+  route?(edge: E, ends: RouteEnds): readonly XY[] | null;
   /** Decorations such as cardinality badges, drawn above nodes. */
   decorate?(edge: E, geometry: EdgeGeometry, painter: Painter, state: EdgeDrawState): void;
   /** Draggable control points; drags are reported through `onEdgeControlDrag`. */
@@ -445,6 +574,11 @@ export interface NodeHoverInfo {
 export interface EdgeControlDrag {
   edge: FlowEdge;
   controlId: string;
+  /** Position of the control in the list `controls` returned. */
+  index: number;
+  /** Where the control is now, in flow units. */
+  x: number;
+  y: number;
   phase: "start" | "move" | "end";
   /** Label (centre) point of the edge path when the drag started. */
   labelX: number;
@@ -469,8 +603,8 @@ export interface FrameStats {
   frameMs: number;
   instances: number;
   /**
-   * Draw calls of the frame: 1 on WebGL2 (every primitive in one instanced draw), one
-   * per primitive on Canvas 2D.
+   * Draw calls of the frame: 1 on WebGL2 (every primitive in one instanced draw; a frame
+   * showing more than 8 different images takes a few), one per primitive on Canvas 2D.
    */
   drawCalls: number;
   visibleNodes: number;
@@ -527,6 +661,11 @@ export interface FlowInstance {
    * `nodes` update. Lets a host move related nodes along during a drag.
    */
   setNodePositionOverrides(positions: ReadonlyMap<string, XY> | null): void;
+  /**
+   * Loads every picture drawn with `painter.image()`, also those never on screen yet, and
+   * resolves when all are ready (or have failed). Await it before exporting.
+   */
+  loadImages(): Promise<void>;
   /** Renders the whole diagram to a PNG data URL. */
   toPng(options?: ImageExportOptions): string;
   /** Renders the whole diagram to an SVG document string. */

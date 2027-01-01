@@ -56,6 +56,7 @@ Accepted by `mount()`, `<ThothFlow>` in every framework, and `<thoth-flow>`.
 | `zoomActivationKeyCode` | `KeyCode \| null` | `["Meta", "Control"]` | |
 | `deleteKeyCode` | `KeyCode \| null` | `["Backspace", "Delete"]` | See [deleting](/concepts/interaction/#deleting) |
 | `edgeLabelMinZoom` | `number` | `0.3` | Edge labels and renderer decorations are skipped below this zoom |
+| `edgeSpacing` | `{ parallel?, distribute?, nodeClearance? }` | off | Space between parallel edges, between edges on one side of a node, and around nodes. See [Space between edges](/concepts/edges/#space-between-edges) |
 | `background` | `BackgroundOptions \| BackgroundOptions[] \| null` | none | Dots, lines or crosses behind the canvas; an array stacks them. See [Backgrounds](/concepts/overlays/#backgrounds) |
 | `minimap` | `boolean \| MiniMapOptions` | off | Overview of the whole diagram in a corner. See [Minimap](/concepts/minimap/) |
 | `controls` | `boolean \| ControlsOptions` | off | Zoom, fit view and lock buttons. See [Controls](/concepts/controls/) |
@@ -72,9 +73,9 @@ Thoth Flow adds:
 | Callback | Called |
 | --- | --- |
 | `onFallback(error)` | When WebGL2 could not start or its context was lost for good, and the canvas switched to Canvas 2D |
-| `onError(error)` | When nothing can draw: neither WebGL2 nor Canvas 2D started |
+| `onError(error)` | When nothing can draw: neither WebGL2 nor Canvas 2D started. Also, as an `ImageError` with a `source`, when a [picture](/concepts/node-renderers/#images) cannot be loaded; the canvas keeps running then |
 | `onFrame(stats)` | After every drawn frame, with node counts, frame time, `instances`, `drawCalls` and the `renderer` in use. See [Benchmarks](/benchmarks/) |
-| `onEdgeControlDrag(drag)` | While a control point from an edge renderer's `controls` is dragged |
+| `onEdgeControlDrag(drag)` | While a control point from an edge renderer's `controls` is dragged, with its `controlId`, `index` and position `x`, `y`. See [draggable bends](/concepts/edges/#draggable-bends) |
 | `onInteractiveChange(interactive)` | When the [controls](/concepts/controls/) lock button is pressed |
 | `onHistoryChange({ canUndo, canRedo })` | When undo or redo becomes available or not. See [Undo and redo](/concepts/history/) |
 
@@ -96,6 +97,7 @@ From `mount()`'s return value, a ref, `onInit`, or `useThothFlow()`:
 | `screenToFlowPosition(point)` / `flowToScreenPosition(point)` | |
 | `setSelection({ nodes, edges })` / `getSelection()` | Ids |
 | `setNodePositionOverrides(map \| null)` | Show nodes elsewhere until the next `nodes` update |
+| `loadImages()` | Loads every picture drawn with `painter.image()`, also those never on screen, and resolves when they are ready. Await it before exporting |
 | `toPng(options)` / `toSvg(options)` | Export the whole diagram |
 | `redraw()` | Draw again after something a renderer's `version()` reads changed |
 | `getStats()` | Last frame's statistics |
@@ -115,10 +117,10 @@ Every framework entry exports `ThothFlow`, `ViewportPortal`, `Panel` and `NodeTo
 
 ## Helpers
 
-`applyNodeChanges`, `applyEdgeChanges`, `addEdge`, `createPanel`, `panelStyle`, `parseColor`, `withAlpha`, `measureText`, `fitText`, `wrapText`, `detectGpuSupport`.
+`applyNodeChanges`, `applyEdgeChanges`, `addEdge`, `createPanel`, `panelStyle`, `parseColor`, `withAlpha`, `measureText`, `fitText`, `wrapText`, `detectGpuSupport`, and the `ImageError` class.
 
 Graph utilities, with XY Flow's names: `getIncomers`, `getOutgoers`, `getConnectedEdges`, `getNodesBounds`, `getViewportForBounds`, `reconnectEdge`, `isNode`, `isEdge`. They are pure functions over node and edge arrays. `getNodesBounds(nodes, measure?)` uses each node's `width` / `height` unless `measure` supplies a size; on a mounted canvas, `instance.getNodesBounds()` uses the sizes the renderers measured.
 
-Edge geometry: `smoothStepGeometry`, `stepGeometry`, `straightGeometry`, `bezierGeometry`, `simpleBezierGeometry`, `edgePathGeometry(type, input)`. See [Edge paths](/concepts/edges/).
+Edge geometry: `smoothStepGeometry`, `stepGeometry`, `straightGeometry`, `bezierGeometry`, `simpleBezierGeometry`, `edgePathGeometry(type, input)`, `routeGeometry(points, borderRadius)` for a line through your own points, and `floatingEnds(source, target)` for the outline points facing each other. See [Edge paths](/concepts/edges/).
 
 For wrapper authors: `FLOW_OPTION_KEYS` (every option `update()` reacts to) and `FLOW_CALLBACK_KEYS`. See [Writing your own wrapper](/frameworks/custom-wrapper/).

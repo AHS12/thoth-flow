@@ -171,6 +171,7 @@ export const ThothFlow = forwardRef<FlowInstance, ThothFlowProps>(function Thoth
       setSelection: (selection) => handleRef.current?.setSelection(selection),
       getSelection: () => handleRef.current?.getSelection() ?? { nodes: [], edges: [] },
       setNodePositionOverrides: (positions) => handleRef.current?.setNodePositionOverrides(positions),
+      loadImages: () => handleRef.current?.loadImages() ?? Promise.resolve(),
       toPng: (opts) => h().toPng(opts),
       toSvg: (opts) => h().toSvg(opts),
       redraw: () => handleRef.current?.redraw(),

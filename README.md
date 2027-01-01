@@ -38,7 +38,8 @@ Coming from React Flow? Your nodes, edges and `applyNodeChanges` handlers carry 
 - **Crisp text:** rasterised by the browser's own font engine at device resolution.
 - **XY Flow-shaped API:** the same node, edge and change shapes, prop names and helpers (`applyNodeChanges`, `addEdge`, ...).
 - **Every framework from one package:** React, Vue, Svelte, a `<thoth-flow>` web component, and plain JavaScript.
-- **Edges:** smooth step, step, straight and bezier paths, arrowheads, and labels, all drawn on the canvas.
+- **Edges:** smooth step, step, straight and bezier paths, your own routes with draggable bends, floating ends, spacing between edges, arrowheads, and labels, all drawn on the canvas.
+- **Shapes and pictures:** any SVG path and any image inside a node, sharp at every zoom and included in PNG and SVG exports.
 - **Editing built in:** auto-pan near the edge while dragging, Delete key with `onBeforeDelete` to confirm or cancel, configurable modifier keys, trackpad panning, drag handles, partial box selection.
 - **Connections:** `isValidConnection`, click to connect, loose mode, edge reconnection, styled connection line.
 - **Undo and redo:** opt-in with one option; records every content change, stores only what changed.

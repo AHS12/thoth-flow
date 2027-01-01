@@ -13,6 +13,7 @@ import { diffById } from "./diff";
 import { History, type HistoryOptions, type HistoryState } from "./history";
 import { BackgroundPainter, type BackgroundOptions } from "./background";
 import { NodeToolbars, panelStyle, type NodeToolbarHandle, type NodeToolbarOptions, type PanelPosition } from "./overlays";
+import { spacingOptions } from "./spacing";
 import type {
   Connection,
   ConnectionLineStyle,
@@ -24,6 +25,7 @@ import type {
   EdgeChange,
   EdgeControlDrag,
   EdgeRenderers,
+  EdgeSpacing,
   FlowEdge,
   FlowInstance,
   FlowNode,
@@ -105,6 +107,10 @@ export interface FlowCallbacks {
   /**
    * The canvas cannot draw at all: neither WebGL2 nor the Canvas 2D fallback
    * could start. Use it to show something else instead.
+   *
+   * Also called with an `ImageError` when a picture drawn with `painter.image()` fails to
+   * load or may not be read (another site without CORS headers). The canvas keeps working
+   * then, and shows the placeholder: check `error.name === "ImageError"`.
    */
   onError?: ((error: Error) => void) | undefined;
 }
@@ -226,6 +232,12 @@ export interface FlowOptions extends FlowCallbacks {
   /** Edge labels and renderer decorations are skipped below this zoom. Default 0.3. */
   edgeLabelMinZoom?: number | undefined;
   /**
+   * Keeps edges apart: `parallel` for edges joining the same nodes, `distribute` for edges
+   * sharing a side of a node, `nodeClearance` for the gap to the nodes a step edge passes.
+   * Off by default. A Thoth Flow extension.
+   */
+  edgeSpacing?: EdgeSpacing | undefined;
+  /**
    * Pattern behind the canvas: dots (default), lines or crosses; pass an array to stack
    * several (for example a fine and a coarse grid). `null` or omitted draws none.
    */
@@ -322,6 +334,7 @@ export const FLOW_OPTION_KEYS = [
   "zoomActivationKeyCode",
   "deleteKeyCode",
   "edgeLabelMinZoom",
+  "edgeSpacing",
   "background",
   "minimap",
   "controls",
@@ -416,6 +429,7 @@ const ENGINE_OPTION_KEYS = [
   "zoomActivationKeyCode",
   "deleteKeyCode",
   "edgeLabelMinZoom",
+  "edgeSpacing",
 ] as const satisfies readonly (keyof FlowOptions)[];
 
 function toError(error: unknown): Error {
@@ -556,6 +570,7 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     redoKeyCode: !o.history ? null : o.redoKeyCode === undefined ? ["Mod+Shift+z", "Mod+y"] : o.redoKeyCode,
     nodeExtent: o.nodeExtent ?? null,
     translateExtent: o.translateExtent ?? null,
+    edgeSpacing: spacingOptions(o.edgeSpacing),
   });
 
   const callbacks: EngineCallbacks = {
@@ -609,6 +624,8 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     onNodesDelete: (nodes) => p().onNodesDelete?.(nodes),
     onEdgesDelete: (edges) => p().onEdgesDelete?.(edges),
     onDelete: (elements) => p().onDelete?.(elements),
+    onImageError: (error) => p().onError?.(error),
+    onRendererFailed: (error) => fallBack(error),
     // Keyboard undo follows the lock: a locked canvas does not change its data from the keyboard.
     onUndo: () => {
       if (!locked) history?.undo();
@@ -757,6 +774,7 @@ export function mount(container: HTMLElement, initial: FlowOptions): FlowHandle 
     setNodePositionOverrides: (positions) => engine?.setNodePositionOverrides(positions),
     toPng: (options) => requireEngine().toPng(options),
     toSvg: (options) => requireEngine().toSvg(options),
+    loadImages: () => engine?.loadImages() ?? Promise.resolve(),
     setNodes: (payload) => queueNodes(typeof payload === "function" ? payload : () => [...payload]),
     setEdges: (payload) => queueEdges(typeof payload === "function" ? payload : () => [...payload]),
     addNodes: (payload) => queueNodes((ns) => ns.concat(payload)),

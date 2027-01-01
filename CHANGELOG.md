@@ -1,5 +1,20 @@
 # thoth-flow
 
+## 0.4.2
+
+### Patch Changes
+
+Shapes, pictures, hover state, custom edge routes and edge spacing. Everything is additive: a diagram that uses none of it draws exactly as in 0.4.0. (0.4.1 was not published.)
+
+- **Painter paths** ([#8](https://github.com/AHS12/thoth-flow/issues/8)): `painter.path(d, x, y, w, h, style)` fills and strokes SVG path data, stretched from a `viewBox`, with `fillRule`, `lineJoin`, `lineCap`, `dash` and `preserveAspect`. Also `painter.ellipse()` and `painter.polyline()`.
+- **Painter images** ([#9](https://github.com/AHS12/thoth-flow/issues/9)): `painter.image(src, x, y, w, h, { fit, radius, opacity, placeholder })`. Nodes drawing the same source share one texture, which is released when the last one goes. Pictures that cannot be loaded reach `onError` as an `ImageError`, and the canvas keeps running. `instance.loadImages()` loads everything before an export.
+- **Edge routes and floating ends** ([#10](https://github.com/AHS12/thoth-flow/issues/10)): an edge renderer's `route()` returns any number of bends, `ends` chooses the attach points (`"floating"` follows the side facing the other node), and edge geometry has `startAngle` and `endAngle`. `onEdgeControlDrag` reports the control's `index`, `x` and `y`.
+- **Hover and zoom level in node drawings** ([#11](https://github.com/AHS12/thoth-flow/issues/11)): `state.hovered`, `state.hoveredRegion` and `state.lod` with the renderer's `lodLevels`. A node redraws for them only when its `draw` reads them.
+- **Edge spacing** ([#12](https://github.com/AHS12/thoth-flow/issues/12)): the `edgeSpacing` option with `parallel`, `distribute` and `nodeClearance`, and a renderer `offset` of `{ source, target }` for a different run at each end.
+- Fix: text on rotated nodes could show stray dots from neighbouring glyphs on WebGL2.
+- The core grows from about 38 KB to 55 KB (minified and gzipped).
+- Examples: a board per feature (`features.html` in the vanilla example, `?feature=shapes` in React, Vue and Svelte).
+
 ## 0.4.0
 
 ### Minor Changes

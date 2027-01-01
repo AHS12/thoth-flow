@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Thoth Flow · Drawing features</title>
+  </head>
+  <body>
+    <div class="layout">
+      <div class="toolbar">
+        <strong>Thoth Flow · Features</strong>
+        <span id="boards"></span>
+        <span id="options"></span>
+        <button id="png">PNG</button>
+        <button id="svg">SVG</button>
+        <span class="spacer"></span>
+        <span id="stats" class="stats"></span>
+        <span id="renderers"></span>
+        <a href="./">Demo</a>
+      </div>
+      <div class="toolbar stats"><span id="hint"></span><span class="spacer"></span><strong id="message"></strong></div>
+      <div class="canvas" id="area"></div>
+    </div>
+    <script type="module" src="/src/features.ts"></script>
+  </body>
+</html>
