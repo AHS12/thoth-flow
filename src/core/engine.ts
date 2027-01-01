@@ -2877,6 +2877,8 @@ export class Engine {
         if (this.nodeIndex.has(id)) for (const src of images) used.add(src);
         else this.nodeImages.delete(id);
       }
+      // Copies of a node may share its `data`, and with it the drawing.
+      for (const node of this.nodes) for (const src of this.nodeCache.get(node.data)?.images ?? []) used.add(src);
       for (const [id, entry] of this.edgeCache) if (entry.images && this.edgeById.has(id)) for (const src of entry.images) used.add(src);
       this.images.keep(used);
     }, IMAGE_SWEEP_MS);
